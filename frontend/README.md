@@ -1,12 +1,13 @@
-# Frontend — Voice Agent UI
+# Frontend — Farmie voice UI
 
-The React/Next.js frontend for the Voice Agent Starter. Built with [LiveKit Agents UI](https://livekit.io/ui) components, it provides a polished interface for real-time voice conversations with your agent.
+The React/Next.js frontend for Farmie, the Hindi voice assistant for farmers. Built with [LiveKit Agents UI](https://livekit.io/ui) components.
+
+The welcome screen is in Hindi and shows example questions, so a first-time farmer knows what to ask.
 
 ### Features
 
 - Real-time voice interaction with LiveKit Agents
-- Camera video streaming support
-- Screen sharing capabilities
+- Hindi UI copy and example prompts
 - Multiple audio visualizer styles (`bar`, `grid`, `radial`, `wave`, `aura`)
 - Light/dark theme switching with system preference detection
 - Customizable branding, colors, and UI text via configuration
@@ -26,7 +27,11 @@ pnpm install
 cp .env.example .env.local
 ```
 
-Fill in your LiveKit credentials (same project as the backend):
+Fill in your LiveKit credentials (same project as the backend).
+
+> **`AGENT_NAME=farmie` is required.** The backend registers as `agent_name="farmie"`,
+> and registering a name turns off automatic dispatch. Leave `AGENT_NAME` blank and no
+> agent will ever join the room — the call just sits in silence.
 
 ```env
 LIVEKIT_URL=wss://your-project.livekit.cloud
@@ -51,17 +56,17 @@ Edit [`app-config.ts`](app-config.ts) to change branding, features, and button t
 
 ```ts
 export const APP_CONFIG_DEFAULTS: AppConfig = {
-  companyName: 'Murf AI',
-  pageTitle: 'Voice Agent Starter',
-  pageDescription: 'A voice agent powered by Murf Falcon — the fastest TTS API',
+  companyName: 'Farmie',
+  pageTitle: 'Farmie — किसान की आवाज़ वाली साथी',
+  pageDescription: 'खेती की सलाह हिंदी में — मौसम, बीमारी, खाद, मंडी भाव और सरकारी योजना।',
 
   supportsChatInput: true,
   supportsVideoInput: true,
   supportsScreenShare: true,
 
-  logo: '/murf-logo.svg',
+  logo: '/farmie-logo.svg',
   accent: '#6366F1',
-  logoDark: '/murf-logo-dark.svg',
+  logoDark: '/farmie-logo-dark.svg',
   accentDark: '#818cf8',
   startButtonText: 'Start talking',
 
@@ -73,13 +78,13 @@ export const APP_CONFIG_DEFAULTS: AppConfig = {
 
 Set `audioVisualizerType` in [`app-config.ts`](app-config.ts):
 
-| Type | Description | Key options |
-|------|-------------|-------------|
-| `bar` (default) | Vertical bars | `audioVisualizerBarCount` |
-| `grid` | Dot grid | `audioVisualizerGridRowCount`, `audioVisualizerGridColumnCount` |
-| `radial` | Circular bars | `audioVisualizerRadialBarCount`, `audioVisualizerRadialRadius` |
-| `wave` | Oscilloscope wave | `audioVisualizerWaveLineWidth` |
-| `aura` | Shader-based glow | `audioVisualizerAuraColorShift` |
+| Type            | Description       | Key options                                                     |
+| --------------- | ----------------- | --------------------------------------------------------------- |
+| `bar` (default) | Vertical bars     | `audioVisualizerBarCount`                                       |
+| `grid`          | Dot grid          | `audioVisualizerGridRowCount`, `audioVisualizerGridColumnCount` |
+| `radial`        | Circular bars     | `audioVisualizerRadialBarCount`, `audioVisualizerRadialRadius`  |
+| `wave`          | Oscilloscope wave | `audioVisualizerWaveLineWidth`                                  |
+| `aura`          | Shader-based glow | `audioVisualizerAuraColorShift`                                 |
 
 Use `audioVisualizerColor` / `audioVisualizerColorDark` to set accent colors across all modes.
 
@@ -125,6 +130,7 @@ frontend/
 [![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https://github.com/murf-ai/murf-livekit-starter&root-directory=frontend&env=LIVEKIT_URL,LIVEKIT_API_KEY,LIVEKIT_API_SECRET&project-name=murf-voice-agent&repository-name=murf-voice-agent)
 
 Set these environment variables:
+
 - `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET`
 - `AGENT_NAME` (optional — for explicit agent dispatch)
 

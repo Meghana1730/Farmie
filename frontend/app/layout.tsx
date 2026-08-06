@@ -51,7 +51,7 @@ export default async function RootLayout({ children }: RootLayoutProps) {
 
   return (
     <html
-      lang="en"
+      lang="hi"
       suppressHydrationWarning
       className={cn(
         publicSans.variable,
@@ -72,12 +72,7 @@ export default async function RootLayout({ children }: RootLayoutProps) {
           disableTransitionOnChange
         >
           <header className="fixed top-0 left-0 z-50 hidden w-full flex-row justify-between p-6 md:flex">
-            <a
-              target="_blank"
-              rel="noopener noreferrer"
-              href="https://livekit.io"
-              className="scale-100 transition-transform duration-300 hover:scale-110"
-            >
+            <div className="flex items-center gap-2">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src={logo} alt={`${companyName} Logo`} className="block size-6 dark:hidden" />
               {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -86,7 +81,8 @@ export default async function RootLayout({ children }: RootLayoutProps) {
                 alt={`${companyName} Logo`}
                 className="hidden size-6 dark:block"
               />
-            </a>
+              <span className="text-foreground text-sm font-semibold">{companyName}</span>
+            </div>
             <span className="text-foreground font-mono text-xs font-bold tracking-wider uppercase">
               Built with{' '}
               <a

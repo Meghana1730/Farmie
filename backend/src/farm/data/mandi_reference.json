@@ -1,0 +1,21 @@
+{
+  "_note": "Indicative mandi price bands in rupees per quintal, used ONLY when no live Agmarknet/data.gov.in key is configured. These are ballpark ranges, never quoted as today's rate.",
+  "as_of": "2026 kharif season, indicative",
+  "unit": "rupees per quintal",
+  "bands": {
+    "wheat": { "low": 2400, "high": 2900 },
+    "paddy": { "low": 2100, "high": 2800 },
+    "maize": { "low": 2000, "high": 2500 },
+    "cotton": { "low": 7000, "high": 8500 },
+    "soybean": { "low": 4200, "high": 5200 },
+    "mustard": { "low": 5500, "high": 6800 },
+    "gram": { "low": 5000, "high": 6500 },
+    "tur": { "low": 7000, "high": 9500 },
+    "groundnut": { "low": 5500, "high": 7500 },
+    "bajra": { "low": 2200, "high": 2800 },
+    "sugarcane": { "low": 340, "high": 400 },
+    "onion": { "low": 1000, "high": 3000 },
+    "potato": { "low": 800, "high": 2000 },
+    "tomato": { "low": 800, "high": 3000 }
+  }
+}

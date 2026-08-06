@@ -1,0 +1,294 @@
+{
+  "_note": "Agronomy reference for the Farmie voice agent. NPK doses are per acre and follow standard state-agriculture-university recommendations; adjust to your own soil test.",
+  "msp_season": "2026-27",
+  "msp_source": "MSP announced by the Government of India for marketing season 2026-27, in rupees per quintal.",
+  "crops": [
+    {
+      "key": "wheat",
+      "name_hi": "गेहूं",
+      "name_en": "Wheat",
+      "aliases": ["गेहूं", "गेहू", "गेहुं", "गेहूँ", "कनक", "gehu", "gehun", "gehoon", "kanak", "wheat"],
+      "season": "रबी",
+      "sowing_window": "नवंबर का पहला पखवाड़ा से दिसंबर का पहला सप्ताह",
+      "harvest_window": "मार्च के अंत से अप्रैल",
+      "duration_days": 140,
+      "seed_rate": "40 से 50 किलो प्रति एकड़",
+      "spacing": "पंक्ति से पंक्ति 20 से 22 सेंटीमीटर",
+      "npk_per_acre": { "n": 48, "p": 24, "k": 16 },
+      "water_need_mm": 450,
+      "irrigation_stages": [
+        { "stage_hi": "पहली सिंचाई, जड़ बनने पर", "days_after_sowing": 21 },
+        { "stage_hi": "कल्ले फूटने पर", "days_after_sowing": 45 },
+        { "stage_hi": "गांठ बनने पर", "days_after_sowing": 65 },
+        { "stage_hi": "बाली निकलने पर", "days_after_sowing": 85 },
+        { "stage_hi": "दाना भरने पर", "days_after_sowing": 105 }
+      ],
+      "msp": 2585
+    },
+    {
+      "key": "paddy",
+      "name_hi": "धान",
+      "name_en": "Paddy (Rice)",
+      "aliases": ["धान", "चावल", "झोना", "dhan", "dhaan", "chawal", "paddy", "rice"],
+      "season": "खरीफ",
+      "sowing_window": "नर्सरी मई के अंत से जून, रोपाई जुलाई में",
+      "harvest_window": "अक्टूबर से नवंबर",
+      "duration_days": 135,
+      "seed_rate": "नर्सरी के लिए 8 से 12 किलो प्रति एकड़",
+      "spacing": "पौधे से पौधा 15 सेंटीमीटर, पंक्ति से पंक्ति 20 सेंटीमीटर",
+      "npk_per_acre": { "n": 48, "p": 24, "k": 24 },
+      "water_need_mm": 1200,
+      "irrigation_stages": [
+        { "stage_hi": "रोपाई के बाद 2 से 3 सेंटीमीटर पानी बनाए रखें", "days_after_sowing": 10 },
+        { "stage_hi": "कल्ले फूटने पर", "days_after_sowing": 35 },
+        { "stage_hi": "बाली निकलने पर", "days_after_sowing": 70 },
+        { "stage_hi": "दाना भरने पर", "days_after_sowing": 95 }
+      ],
+      "msp": 2441
+    },
+    {
+      "key": "maize",
+      "name_hi": "मक्का",
+      "name_en": "Maize",
+      "aliases": ["मक्का", "मकई", "भुट्टा", "makka", "makai", "bhutta", "maize", "corn"],
+      "season": "खरीफ और रबी दोनों",
+      "sowing_window": "खरीफ में जून से जुलाई, रबी में अक्टूबर से नवंबर",
+      "harvest_window": "बुवाई के 90 से 110 दिन बाद",
+      "duration_days": 100,
+      "seed_rate": "8 किलो प्रति एकड़",
+      "spacing": "पंक्ति से पंक्ति 60 सेंटीमीटर, पौधे से पौधा 20 सेंटीमीटर",
+      "npk_per_acre": { "n": 48, "p": 24, "k": 16 },
+      "water_need_mm": 500,
+      "irrigation_stages": [
+        { "stage_hi": "घुटने तक की बढ़वार पर", "days_after_sowing": 30 },
+        { "stage_hi": "नर फूल आने पर", "days_after_sowing": 50 },
+        { "stage_hi": "रेशा निकलने पर", "days_after_sowing": 60 },
+        { "stage_hi": "दाना भरने पर", "days_after_sowing": 80 }
+      ],
+      "msp": 2410
+    },
+    {
+      "key": "cotton",
+      "name_hi": "कपास",
+      "name_en": "Cotton",
+      "aliases": ["कपास", "रुई", "नरमा", "kapas", "rui", "narma", "cotton"],
+      "season": "खरीफ",
+      "sowing_window": "अप्रैल के अंत से मई, बारिश आधारित खेती में जून",
+      "harvest_window": "अक्टूबर से जनवरी, कई चुनाई में",
+      "duration_days": 180,
+      "seed_rate": "बीटी कपास के 1 से 2 पैकेट यानी 450 से 900 ग्राम प्रति एकड़",
+      "spacing": "पंक्ति से पंक्ति 4 फुट, पौधे से पौधा 2 फुट",
+      "npk_per_acre": { "n": 40, "p": 20, "k": 20 },
+      "water_need_mm": 700,
+      "irrigation_stages": [
+        { "stage_hi": "शाखा बनने पर", "days_after_sowing": 40 },
+        { "stage_hi": "फूल आने पर", "days_after_sowing": 65 },
+        { "stage_hi": "टिंडा बनने पर", "days_after_sowing": 90 },
+        { "stage_hi": "टिंडा भरने पर", "days_after_sowing": 120 }
+      ],
+      "msp": 8267
+    },
+    {
+      "key": "soybean",
+      "name_hi": "सोयाबीन",
+      "name_en": "Soybean",
+      "aliases": ["सोयाबीन", "सोया", "soyabean", "soybean", "soya"],
+      "season": "खरीफ",
+      "sowing_window": "जून का तीसरा सप्ताह से जुलाई का पहला सप्ताह",
+      "harvest_window": "अक्टूबर",
+      "duration_days": 100,
+      "seed_rate": "28 से 32 किलो प्रति एकड़",
+      "spacing": "पंक्ति से पंक्ति 45 सेंटीमीटर",
+      "npk_per_acre": { "n": 12, "p": 24, "k": 16 },
+      "water_need_mm": 450,
+      "irrigation_stages": [
+        { "stage_hi": "फूल आने पर", "days_after_sowing": 40 },
+        { "stage_hi": "फली भरने पर", "days_after_sowing": 65 }
+      ],
+      "msp": 5708
+    },
+    {
+      "key": "mustard",
+      "name_hi": "सरसों",
+      "name_en": "Mustard",
+      "aliases": ["सरसों", "सरसो", "राई", "sarson", "sarso", "rai", "mustard", "rapeseed"],
+      "season": "रबी",
+      "sowing_window": "अक्टूबर का पहला पखवाड़ा",
+      "harvest_window": "फरवरी के अंत से मार्च",
+      "duration_days": 130,
+      "seed_rate": "1.5 से 2 किलो प्रति एकड़",
+      "spacing": "पंक्ति से पंक्ति 30 सेंटीमीटर, पौधे से पौधा 10 सेंटीमीटर",
+      "npk_per_acre": { "n": 32, "p": 16, "k": 16 },
+      "water_need_mm": 300,
+      "irrigation_stages": [
+        { "stage_hi": "शाखा बनने पर", "days_after_sowing": 30 },
+        { "stage_hi": "फूल और फली बनने पर", "days_after_sowing": 65 }
+      ],
+      "msp": 6200
+    },
+    {
+      "key": "gram",
+      "name_hi": "चना",
+      "name_en": "Gram (Chickpea)",
+      "aliases": ["चना", "चणा", "छोला", "chana", "chna", "gram", "chickpea", "bengal gram"],
+      "season": "रबी",
+      "sowing_window": "अक्टूबर का दूसरा पखवाड़ा से नवंबर",
+      "harvest_window": "मार्च",
+      "duration_days": 120,
+      "seed_rate": "25 से 30 किलो प्रति एकड़",
+      "spacing": "पंक्ति से पंक्ति 30 सेंटीमीटर",
+      "npk_per_acre": { "n": 8, "p": 16, "k": 8 },
+      "water_need_mm": 250,
+      "irrigation_stages": [
+        { "stage_hi": "शाखा बनने पर", "days_after_sowing": 45 },
+        { "stage_hi": "फली बनने पर", "days_after_sowing": 75 }
+      ],
+      "msp": 5875
+    },
+    {
+      "key": "tur",
+      "name_hi": "अरहर",
+      "name_en": "Tur (Pigeon Pea)",
+      "aliases": ["अरहर", "तुअर", "तूर", "arhar", "tur", "toor", "pigeon pea", "red gram"],
+      "season": "खरीफ",
+      "sowing_window": "जून के अंत से जुलाई",
+      "harvest_window": "दिसंबर से जनवरी",
+      "duration_days": 180,
+      "seed_rate": "6 से 8 किलो प्रति एकड़",
+      "spacing": "पंक्ति से पंक्ति 60 सेंटीमीटर, पौधे से पौधा 20 सेंटीमीटर",
+      "npk_per_acre": { "n": 8, "p": 20, "k": 10 },
+      "water_need_mm": 400,
+      "irrigation_stages": [
+        { "stage_hi": "फूल आने पर", "days_after_sowing": 70 },
+        { "stage_hi": "फली भरने पर", "days_after_sowing": 110 }
+      ],
+      "msp": 8450
+    },
+    {
+      "key": "groundnut",
+      "name_hi": "मूंगफली",
+      "name_en": "Groundnut",
+      "aliases": ["मूंगफली", "मुंगफली", "moongfali", "mungfali", "groundnut", "peanut"],
+      "season": "खरीफ",
+      "sowing_window": "जून से जुलाई",
+      "harvest_window": "अक्टूबर से नवंबर",
+      "duration_days": 115,
+      "seed_rate": "40 किलो गिरी प्रति एकड़",
+      "spacing": "पंक्ति से पंक्ति 30 सेंटीमीटर, पौधे से पौधा 10 सेंटीमीटर",
+      "npk_per_acre": { "n": 8, "p": 16, "k": 16 },
+      "water_need_mm": 500,
+      "irrigation_stages": [
+        { "stage_hi": "फूल आने पर", "days_after_sowing": 35 },
+        { "stage_hi": "सुई बनने पर", "days_after_sowing": 55 },
+        { "stage_hi": "फली भरने पर", "days_after_sowing": 80 }
+      ],
+      "msp": 7517
+    },
+    {
+      "key": "bajra",
+      "name_hi": "बाजरा",
+      "name_en": "Pearl Millet",
+      "aliases": ["बाजरा", "बाजरी", "bajra", "bajri", "pearl millet", "millet"],
+      "season": "खरीफ",
+      "sowing_window": "जुलाई",
+      "harvest_window": "सितंबर से अक्टूबर",
+      "duration_days": 85,
+      "seed_rate": "1.5 किलो प्रति एकड़",
+      "spacing": "पंक्ति से पंक्ति 45 सेंटीमीटर",
+      "npk_per_acre": { "n": 32, "p": 16, "k": 8 },
+      "water_need_mm": 350,
+      "irrigation_stages": [
+        { "stage_hi": "बाली निकलने पर", "days_after_sowing": 45 },
+        { "stage_hi": "दाना भरने पर", "days_after_sowing": 65 }
+      ],
+      "msp": 2900
+    },
+    {
+      "key": "sugarcane",
+      "name_hi": "गन्ना",
+      "name_en": "Sugarcane",
+      "aliases": ["गन्ना", "गन्ने", "ईख", "ganna", "eekh", "sugarcane"],
+      "season": "वार्षिक फसल",
+      "sowing_window": "शरदकालीन अक्टूबर, बसंतकालीन फरवरी से मार्च",
+      "harvest_window": "बुवाई के 10 से 12 महीने बाद",
+      "duration_days": 330,
+      "seed_rate": "तीन आंख वाले 16 से 20 क्विंटल टुकड़े प्रति एकड़",
+      "spacing": "पंक्ति से पंक्ति 3 से 4 फुट",
+      "npk_per_acre": { "n": 100, "p": 46, "k": 46 },
+      "water_need_mm": 1800,
+      "irrigation_stages": [
+        { "stage_hi": "अंकुरण अवस्था", "days_after_sowing": 30 },
+        { "stage_hi": "कल्ले फूटने पर", "days_after_sowing": 90 },
+        { "stage_hi": "तेज़ बढ़वार पर", "days_after_sowing": 180 },
+        { "stage_hi": "पकने की अवस्था", "days_after_sowing": 300 }
+      ],
+      "msp": null,
+      "msp_note": "गन्ने पर MSP नहीं, बल्कि उचित और लाभकारी मूल्य यानी FRP लागू होता है जो चीनी मिल देती है।"
+    },
+    {
+      "key": "onion",
+      "name_hi": "प्याज",
+      "name_en": "Onion",
+      "aliases": ["प्याज", "प्याज़", "कांदा", "pyaz", "pyaaz", "kanda", "onion"],
+      "season": "खरीफ और रबी दोनों",
+      "sowing_window": "खरीफ की रोपाई जुलाई से अगस्त, रबी की दिसंबर से जनवरी",
+      "harvest_window": "रोपाई के 100 से 120 दिन बाद",
+      "duration_days": 110,
+      "seed_rate": "नर्सरी के लिए 3 से 4 किलो प्रति एकड़",
+      "spacing": "पंक्ति से पंक्ति 15 सेंटीमीटर, पौधे से पौधा 10 सेंटीमीटर",
+      "npk_per_acre": { "n": 44, "p": 20, "k": 24 },
+      "water_need_mm": 550,
+      "irrigation_stages": [
+        { "stage_hi": "रोपाई के तुरंत बाद", "days_after_sowing": 3 },
+        { "stage_hi": "जड़ जमने पर", "days_after_sowing": 20 },
+        { "stage_hi": "गांठ बनने पर", "days_after_sowing": 60 },
+        { "stage_hi": "गांठ भरने पर", "days_after_sowing": 85 }
+      ],
+      "msp": null,
+      "msp_note": "प्याज पर MSP लागू नहीं है, भाव मंडी की मांग और आपूर्ति से तय होता है।"
+    },
+    {
+      "key": "potato",
+      "name_hi": "आलू",
+      "name_en": "Potato",
+      "aliases": ["आलू", "बटाटा", "aloo", "alu", "batata", "potato"],
+      "season": "रबी",
+      "sowing_window": "अक्टूबर का दूसरा पखवाड़ा से नवंबर",
+      "harvest_window": "जनवरी से फरवरी",
+      "duration_days": 95,
+      "seed_rate": "12 से 15 क्विंटल प्रति एकड़",
+      "spacing": "पंक्ति से पंक्ति 60 सेंटीमीटर, कंद से कंद 20 सेंटीमीटर",
+      "npk_per_acre": { "n": 72, "p": 32, "k": 40 },
+      "water_need_mm": 500,
+      "irrigation_stages": [
+        { "stage_hi": "अंकुरण के बाद", "days_after_sowing": 15 },
+        { "stage_hi": "मिट्टी चढ़ाने पर", "days_after_sowing": 30 },
+        { "stage_hi": "कंद बनने पर", "days_after_sowing": 50 },
+        { "stage_hi": "कंद भरने पर", "days_after_sowing": 70 }
+      ],
+      "msp": null,
+      "msp_note": "आलू पर MSP लागू नहीं है, भाव मंडी से तय होता है।"
+    },
+    {
+      "key": "tomato",
+      "name_hi": "टमाटर",
+      "name_en": "Tomato",
+      "aliases": ["टमाटर", "टमाटार", "tamatar", "tomato"],
+      "season": "खरीफ, रबी और ज़ायद",
+      "sowing_window": "खरीफ के लिए जून से जुलाई, रबी के लिए अक्टूबर से नवंबर",
+      "harvest_window": "रोपाई के 70 से 90 दिन बाद",
+      "duration_days": 90,
+      "seed_rate": "नर्सरी के लिए 100 से 150 ग्राम प्रति एकड़",
+      "spacing": "पंक्ति से पंक्ति 60 सेंटीमीटर, पौधे से पौधा 45 सेंटीमीटर",
+      "npk_per_acre": { "n": 48, "p": 24, "k": 24 },
+      "water_need_mm": 500,
+      "irrigation_stages": [
+        { "stage_hi": "रोपाई के बाद", "days_after_sowing": 5 },
+        { "stage_hi": "फूल आने पर", "days_after_sowing": 35 },
+        { "stage_hi": "फल बनने पर", "days_after_sowing": 55 }
+      ],
+      "msp": null,
+      "msp_note": "टमाटर पर MSP लागू नहीं है, भाव मंडी से तय होता है।"
+    }
+  ]
+}

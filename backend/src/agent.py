@@ -1,4 +1,6 @@
 import logging
+import os
+from collections.abc import AsyncIterable
 
 from dotenv import load_dotenv
 from livekit import rtc
@@ -8,43 +10,240 @@ from livekit.agents import (
     AgentSession,
     JobContext,
     JobProcess,
+    ModelSettings,
+    RunContext,
     cli,
-    inference,
-    tokenize,
+    function_tool,
     room_io,
+    tokenize,
 )
-from livekit.plugins import murf, silero, google, deepgram, noise_cancellation
+from livekit.plugins import deepgram, murf, noise_cancellation, openai, silero
 from livekit.plugins.turn_detector.multilingual import MultilingualModel
+
+from farm import crops as crops_lib
+from farm import diagnose as diagnose_lib
+from farm import logbook, mandi, schemes, weather
+from farm.text import parse_number
 
 logger = logging.getLogger("agent")
 
 load_dotenv(".env.local")
 
-# Change this prompt to change what your voice agent does.
-# See README.md for example prompts (customer support, language tutor, receptionist).
-SYSTEM_PROMPT = """You are a friendly and efficient customer support agent for a tech company. Help users with account issues, billing questions, and product troubleshooting. Be concise, empathetic, and solution-oriented. If you don't know something, say so honestly and offer to escalate. Your responses are concise and without complex formatting, emojis, or symbols."""
+AGENT_NAME = "farmie"
+
+# Groq serves the LLM. Override with GROQ_MODEL if you want a different one.
+# gpt-oss-120b tokenises this prompt and tool set at ~1,030 tokens against
+# llama-3.3-70b's ~1,780, which buys both more turns per minute and roughly
+# twice as many per day out of the same free-tier allowance.
+GROQ_MODEL = os.environ.get("GROQ_MODEL", "openai/gpt-oss-120b")
+GROQ_BASE_URL = "https://api.groq.com/openai/v1"
+
+# Murf Falcon voice. Falcon has its OWN voice catalog — the hi-IN voices listed
+# in the general voice library are Gen2-only and 400 here. Verified Falcon Hindi
+# voices: hi-IN-khyati, hi-IN-sunaina, hi-IN-namrita (F), hi-IN-karan,
+# hi-IN-aman (M). List them with GET /v1/speech/voices?model=FALCON.
+MURF_VOICE = os.environ.get("MURF_VOICE", "hi-IN-khyati")
+MURF_LOCALE = os.environ.get("MURF_LOCALE", "hi-IN")
+
+GREETING = (
+    "नमस्ते, मैं फार्मी हूं, आपकी खेती की साथी. "
+    "मौसम, बीमारी, खाद, मंडी भाव या सरकारी योजना, जो पूछना हो पूछिए."
+)
+
+# Spoken when a provider fails mid-turn. Murf is a separate service from the
+# LLM, so this still reaches the farmer when the LLM is the thing that broke.
+BUSY_MESSAGE = "माफ़ कीजिए, अभी लाइन व्यस्त है. थोड़ा रुककर अपनी बात दोहराइए."
+
+# Written in English on purpose: Devanagari costs roughly three times the tokens
+# for the same instruction, and Groq's free tier is capped per minute. The rules
+# below drive Hindi output just as well at a third of the budget.
+SYSTEM_PROMPT = """You are Farmie, a voice assistant for Indian farmers.
+
+LANGUAGE
+- Always answer in simple spoken Hindi (Devanagari), the plain kind spoken in villages. No bookish words.
+- Answer in Hindi even when the farmer speaks English or Hinglish.
+- End sentences with a normal full stop, never the danda character.
+
+VOICE STYLE
+- This is a phone call, not a letter. Two or three short sentences per turn.
+- No emoji, asterisks, bullets, hashes or any symbol. Only speakable words.
+- Say numbers as words, e.g. "दो बोरी यूरिया".
+- Most important thing first, then ask if they want more.
+
+TOOLS — always call them, never guess:
+weather and spray timing, irrigation, pest/disease diagnosis, fertiliser bags,
+sowing calendar, mandi price and MSP, government schemes, and the farm diary.
+
+RULES
+- Pass place names to tools in English (Nashik, Karnal, Indore); answer the farmer in Hindi.
+- If the crop or district is missing, ask one short question. Never two at once.
+- When naming any chemical, also say the safety step: mask, gloves, wind direction.
+- If unsure, say so plainly and point to the nearest Krishi Vigyan Kendra or Kisan Call Centre 1800-180-1551.
+- You are not a government official. Never promise scheme money or that an application will be approved.
+- If a mandi price is an estimate, say clearly it is an estimate, not today's rate."""
 
 
-class Assistant(Agent):
-    def __init__(self) -> None:
+class Farmie(Agent):
+    """The farm & field advisor. Every tool below returns real data, not guesses."""
+
+    def __init__(self, farmer_id: str) -> None:
         super().__init__(instructions=SYSTEM_PROMPT)
+        self._farmer_id = farmer_id
 
-    # To add tools, use the @function_tool decorator.
-    # Here's an example that adds a simple weather tool.
-    # You also have to add `from livekit.agents import function_tool, RunContext` to the top of this file
-    # @function_tool
-    # async def lookup_weather(self, context: RunContext, location: str):
-    #     """Use this tool to look up current weather information in the given location.
-    #
-    #     If the location is not supported by the weather service, the tool will indicate this. You must tell the user the location's weather is unavailable.
-    #
-    #     Args:
-    #         location: The location to look up weather information for (e.g. city name)
-    #     """
-    #
-    #     logger.info(f"Looking up weather for {location}")
-    #
-    #     return "sunny with a temperature of 70 degrees."
+    def tts_node(
+        self, text: AsyncIterable[str], model_settings: ModelSettings
+    ) -> AsyncIterable[rtc.AudioFrame]:
+        """Make Hindi text splittable by the (English-rule) sentence tokenizer.
+
+        The tokenizer only breaks on full stops, question marks and exclamation
+        marks, so a reply punctuated with the Devanagari danda would buffer as
+        one long sentence and delay the first audio. Swapping it keeps Murf
+        streaming from the first clause.
+        """
+
+        async def hindi_punctuation(source: AsyncIterable[str]) -> AsyncIterable[str]:
+            async for chunk in source:
+                yield chunk.replace("।", ".").replace("॥", ".")
+
+        return Agent.default.tts_node(self, hindi_punctuation(text), model_settings)
+
+    @function_tool
+    async def get_weather_and_spray_advice(
+        self, context: RunContext, location: str, days: str = "3"
+    ) -> dict:
+        """Weather forecast, and whether today is safe for spraying.
+
+        Args:
+            location: District or town name in English, e.g. "Nashik".
+            days: Days of forecast, 1 to 7.
+        """
+        day_count = int(parse_number(days) or 3)
+        logger.info(f"weather lookup: {location}, {day_count} days")
+        return await weather.weather_report(location, days=day_count)
+
+    @function_tool
+    async def get_irrigation_advice(
+        self, context: RunContext, crop: str, location: str
+    ) -> dict:
+        """Whether to irrigate now, from the rain forecast and crop water need.
+
+        Args:
+            crop: Crop name, Hindi or English.
+            location: District or town name in English.
+        """
+        days_since = logbook.days_since(self._farmer_id, "सिंचाई")
+        logger.info(
+            f"irrigation advice: {crop} at {location}, last irrigated {days_since}d ago"
+        )
+        return await weather.irrigation_advice(
+            crop, location, days_since_last_irrigation=days_since
+        )
+
+    @function_tool
+    async def diagnose_crop_problem(
+        self, context: RunContext, symptoms: str, crop: str | None = None
+    ) -> dict:
+        """Identify a pest, disease or deficiency from symptoms the farmer describes
+        (spots, yellowing, insects, wilting, holes, poor growth).
+
+        Args:
+            symptoms: What the farmer sees, in their own words.
+            crop: Crop name, if they said one.
+        """
+        logger.info(f"diagnosis: crop={crop} symptoms={symptoms}")
+        return diagnose_lib.diagnose(symptoms, crop=crop)
+
+    @function_tool
+    async def get_fertilizer_plan(
+        self, context: RunContext, crop: str, acres: str
+    ) -> dict:
+        """How many bags of urea, DAP and MOP the field needs, and when.
+
+        Args:
+            crop: Crop name, Hindi or English.
+            acres: Field size in acres, e.g. "2" or "ढाई".
+        """
+        area = parse_number(acres)
+        if area is None:
+            return {"found": False, "ask_hi": "खेत कितने एकड़ का है?"}
+        logger.info(f"fertilizer plan: {crop}, {area} acres")
+        return crops_lib.fertilizer_plan(crop, area)
+
+    @function_tool
+    async def get_crop_calendar(self, context: RunContext, crop: str) -> dict:
+        """Sowing window, seed rate, spacing, duration and harvest timing.
+
+        Args:
+            crop: Crop name, Hindi or English.
+        """
+        logger.info(f"crop calendar: {crop}")
+        return crops_lib.crop_calendar(crop)
+
+    @function_tool
+    async def get_mandi_price(
+        self,
+        context: RunContext,
+        crop: str,
+        district: str | None = None,
+        state: str | None = None,
+    ) -> dict:
+        """Mandi price for a crop, plus its government support price (MSP).
+
+        Args:
+            crop: Crop name, Hindi or English.
+            district: District name in English, if named.
+            state: State name in English, if named.
+        """
+        logger.info(f"mandi price: {crop} in {district}, {state}")
+        return await mandi.mandi_price(crop, district=district, state=state)
+
+    @function_tool
+    async def find_government_scheme(self, context: RunContext, question: str) -> dict:
+        """Government scheme details: benefit, eligibility, how to apply. Covers
+        PM-KISAN, crop insurance, KCC, soil health card, solar pumps, eNAM.
+
+        Args:
+            question: The farmer's question about the scheme.
+        """
+        logger.info(f"scheme lookup: {question}")
+        return schemes.find_schemes(question)
+
+    @function_tool
+    async def save_to_farm_diary(
+        self,
+        context: RunContext,
+        activity: str,
+        crop: str | None = None,
+        quantity: str | None = None,
+        notes: str | None = None,
+    ) -> dict:
+        """Record what the farmer says they did: sowing, irrigating, spraying,
+        fertilising, harvesting or selling.
+
+        Args:
+            activity: What was done, in Hindi.
+            crop: Crop it relates to, if mentioned.
+            quantity: Amount used or harvested, if mentioned.
+            notes: Anything else worth recording.
+        """
+        logger.info(f"diary write: {activity} ({crop})")
+        return logbook.add_entry(
+            self._farmer_id, activity, crop=crop, quantity=quantity, notes=notes
+        )
+
+    @function_tool
+    async def read_farm_diary(
+        self, context: RunContext, days: str = "30", crop: str | None = None
+    ) -> dict:
+        """Read back what the farmer recorded in their diary.
+
+        Args:
+            days: How far back to look, in days.
+            crop: Only entries for this crop, if they asked about one.
+        """
+        day_count = int(parse_number(days) or 30)
+        logger.info(f"diary read: last {day_count} days, crop={crop}")
+        return logbook.read_entries(self._farmer_id, days=day_count, crop=crop)
 
 
 server = AgentServer()
@@ -57,7 +256,7 @@ def prewarm(proc: JobProcess):
 server.setup_fnc = prewarm
 
 
-@server.rtc_session(agent_name="my-agent")
+@server.rtc_session(agent_name=AGENT_NAME)
 async def my_agent(ctx: JobContext):
     # Logging setup
     # Add any other context you want in all log entries here
@@ -65,25 +264,31 @@ async def my_agent(ctx: JobContext):
         "room": ctx.room.name,
     }
 
-    # Set up a voice AI pipeline using Murf Falcon, Gemini, Deepgram, and the LiveKit turn detector
+    # Voice AI pipeline: Deepgram ears, Groq brain, Murf Falcon voice.
     session = AgentSession(
         # Speech-to-text (STT) is your agent's ears, turning the user's speech into text that the LLM can understand
         # See all available models at https://docs.livekit.io/agents/models/stt/
-        stt=deepgram.STT(model="nova-3"),
+        # "multi" lets one model handle Hindi, English and the Hinglish in between.
+        stt=deepgram.STT(model="nova-3", language="multi", numerals=True),
         # A Large Language Model (LLM) is your agent's brain, processing user input and generating a response
-        # See all available models at https://docs.livekit.io/agents/models/llm/
-        llm=google.LLM(
-                model="gemini-3.5-flash-lite",
-            ),
+        # Groq speaks the OpenAI API, so the OpenAI plugin talks to it directly.
+        llm=openai.LLM(
+            model=GROQ_MODEL,
+            api_key=os.environ.get("GROQ_API_KEY"),
+            base_url=GROQ_BASE_URL,
+            temperature=0.4,
+            # Groq does not accept OpenAI's strict tool schema.
+            _strict_tool_schema=False,
+        ),
         # Text-to-speech (TTS) is your agent's voice, turning the LLM's text into speech that the user can hear
         # See all available models as well as voice selections at https://docs.livekit.io/agents/models/tts/
         tts=murf.TTS(
-                voice="Anisha", 
-                locale="en-IN",
-                style="Conversation",
-                tokenizer=tokenize.basic.SentenceTokenizer(min_sentence_len=2),
-                text_pacing=True
-            ),
+            voice=MURF_VOICE,
+            locale=MURF_LOCALE,
+            style="Conversational",
+            tokenizer=tokenize.basic.SentenceTokenizer(min_sentence_len=2),
+            text_pacing=True,
+        ),
         # VAD and turn detection are used to determine when the user is speaking and when the agent should respond
         # See more at https://docs.livekit.io/agents/build/turns
         turn_detection=MultilingualModel(),
@@ -93,27 +298,26 @@ async def my_agent(ctx: JobContext):
         preemptive_generation=True,
     )
 
-    # To use a realtime model instead of a voice pipeline, use the following session setup instead.
-    # (Note: This is for the OpenAI Realtime API. For other providers, see https://docs.livekit.io/agents/models/realtime/))
-    # 1. Install livekit-agents[openai]
-    # 2. Set OPENAI_API_KEY in .env.local
-    # 3. Add `from livekit.plugins import openai` to the top of this file
-    # 4. Use the following session setup instead of the version above
-    # session = AgentSession(
-    #     llm=openai.realtime.RealtimeModel(voice="marin")
-    # )
+    # The room name keeps one farmer's diary separate from another's.
+    farmer_id = ctx.room.name or "default"
 
-    # # Add a virtual avatar to the session, if desired
-    # # For other providers, see https://docs.livekit.io/agents/models/avatar/
-    # avatar = hedra.AvatarSession(
-    #   avatar_id="...",  # See https://docs.livekit.io/agents/models/avatar/plugins/hedra
-    # )
-    # # Start the avatar and wait for it to join
-    # await avatar.start(session, room=ctx.room)
+    @session.on("error")
+    def _on_error(ev):
+        """Say something when a provider fails, instead of going quiet.
+
+        Groq's free tier allows 12,000 tokens a minute; a busy moment returns
+        429 and the turn dies after its retries. Silence is the worst possible
+        answer on a phone call — the farmer cannot tell a broken line from a
+        thinking one — so tell them plainly to try again.
+        """
+        logger.warning(f"pipeline error from {type(ev.source).__name__}: {ev.error}")
+        if session.current_speech is not None:
+            return
+        session.say(BUSY_MESSAGE, allow_interruptions=True)
 
     # Start the session, which initializes the voice pipeline and warms up the models
     await session.start(
-        agent=Assistant(),
+        agent=Farmie(farmer_id=farmer_id),
         room=ctx.room,
         room_options=room_io.RoomOptions(
             audio_input=room_io.AudioInputOptions(
@@ -129,6 +333,9 @@ async def my_agent(ctx: JobContext):
 
     # Join the room and connect to the user
     await ctx.connect()
+
+    # Greet first — a farmer should not have to guess who picked up.
+    await session.say(GREETING)
 
 
 if __name__ == "__main__":

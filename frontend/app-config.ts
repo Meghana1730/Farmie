@@ -33,23 +33,25 @@ export interface AppConfig {
 }
 
 export const APP_CONFIG_DEFAULTS: AppConfig = {
-  companyName: 'Murf AI',
-  pageTitle: 'Voice Agent Starter',
-  pageDescription: 'A voice agent powered by Murf Falcon — the fastest TTS API',
+  companyName: 'Farmie',
+  pageTitle: 'Farmie — किसान की आवाज़ वाली साथी',
+  pageDescription:
+    'खेती की सलाह हिंदी में — मौसम, बीमारी, खाद, मंडी भाव और सरकारी योजना, सब आवाज़ से।',
 
   supportsChatInput: true,
-  supportsVideoInput: true,
-  supportsScreenShare: true,
+  // A farmer in a field is holding a phone, not framing a shot. Voice only.
+  supportsVideoInput: false,
+  supportsScreenShare: false,
   isPreConnectBufferEnabled: true,
 
-  logo: '/murf-logo.svg',
-  accent: '#6366F1',
-  logoDark: '/murf-logo-dark.svg',
-  accentDark: '#818cf8',
-  startButtonText: 'Start talking',
+  logo: '/farmie-logo.svg',
+  accent: '#16a34a',
+  logoDark: '/farmie-logo-dark.svg',
+  accentDark: '#4ade80',
+  startButtonText: 'बात शुरू करें',
 
   // optional: audio visualization configuration
-  // audioVisualizerType: 'bar',
+  audioVisualizerType: 'bar',
   // audioVisualizerColor: '#002cf2',
   // audioVisualizerColorDark: '#1fd5f9',
   // audioVisualizerColorShift: 0.3,
