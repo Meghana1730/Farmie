@@ -27,12 +27,14 @@ Farmie/
 - **LiveKit Agents SDK** (`livekit-agents ~1.4`)
 - **Murf Falcon** (`livekit-murf`) — text-to-speech, Hindi voice
 - **Deepgram Nova-3** with `language="multi"` — speech-to-text for Hindi/English/Hinglish
-- **Groq** (`openai/gpt-oss-120b`) via the OpenAI-compatible plugin — LLM
+- **LLM**: Gemini (`gemini-3.5-flash-lite`, default) or Groq (`openai/gpt-oss-120b`), switched by `LLM_PROVIDER`
 - **Silero VAD** + **LiveKit Turn Detector** (multilingual)
 
 ### Key file: `backend/src/agent.py`
 
-- `SYSTEM_PROMPT` — behaviour rules. **Written in English on purpose**: Devanagari costs ~3x the tokens for the same instruction and Groq's free tier caps at 12,000 tokens/minute. The rules still produce Hindi output.
+- `SYSTEM_PROMPT` — six labelled sections (IDENTITY, OBJECTIVES, KNOWLEDGE, LANGUAGE, GUARDRAILS, STYLE). **Written in English on purpose**: Devanagari costs ~3x the tokens for the same instruction and every line is re-sent every turn. The rules still produce Hindi output.
+- `GREETING`, `BUSY_MESSAGE`, `SILENCE_REPROMPT`, `SILENCE_CLOSING` — spoken lines that cannot be left to the model. The LLM only runs when a transcript arrives, so a silent caller can never trigger a prompt rule; the idle handler speaks these instead.
+- `build_llm()` — provider switch. Quotas are metered per provider, so this is the escape hatch when one runs dry.
 - `Farmie(Agent)` — the agent, with nine `@function_tool` methods
 - `Farmie.tts_node` — rewrites the Devanagari danda to a full stop so the (English-only) sentence tokenizer can split Hindi and stream audio promptly
 - `my_agent()` — builds the STT → LLM → TTS pipeline, registered as `agent_name="farmie"`
@@ -80,6 +82,9 @@ Optional: `GROQ_MODEL`, `MURF_VOICE`, `MURF_LOCALE`, `DATA_GOV_API_KEY` (live ma
 3. **`agent_name` disables automatic dispatch.** Because the backend registers `agent_name="farmie"`, `AGENT_NAME=farmie` must be set in `frontend/.env.local` or no agent ever joins.
 4. **Groq free tier is metered per model, per minute and per day.** Nine tool schemas plus the prompt cost ~1,030 tokens per turn on gpt-oss-120b (~1,780 on llama-3.3-70b). Keep tool docstrings terse; they are re-sent every turn. Because quota is per model, `GROQ_MODEL=...` plus a restart is the fastest way out of a rate limit.
 5. **Never let a provider failure become silence.** `session.on("error")` speaks a Hindi "line is busy" line; on a phone call dead air reads as a dropped connection.
+6. **Gemini's free tier limits REQUESTS, not tokens** — 15 per minute on flash-lite. A turn can cost two (tool call, then reply). Fine for a human conversation, fatal for an unpaced test suite.
+7. **Never hand the model a chemical name off a weak match.** `diagnose` withholds `chemical_hi` unless the crop is known and two symptoms matched. A guess does not earn a dose.
+8. **The farm diary is a stored prompt-injection channel.** It is farmer-dictated text replayed into context on a later call, so `logbook._clean` strips instruction-shaped text on write.
 
 ### Code style
 
@@ -93,8 +98,8 @@ uv run ruff format .
 ### Testing
 
 ```bash
-uv run pytest tests/test_farm_logic.py   # 72 unit tests, no network, <1s
-uv run pytest                            # + 7 LLM-judged evals (needs GROQ_API_KEY)
+uv run pytest tests/test_farm_logic.py   # 92 unit tests, no network, <1s
+uv run pytest                            # + 12 LLM-judged evals (needs a provider key)
 ```
 
 - `tests/test_farm_logic.py` — deterministic. Add cases here when you touch anything in `src/farm/`.

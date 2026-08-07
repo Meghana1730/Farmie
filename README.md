@@ -101,8 +101,9 @@ cd backend && uv run python src/agent.py console
 
 ```bash
 cd backend
-uv run pytest tests/test_farm_logic.py   # 72 unit tests, no network, <1s
-uv run pytest                            # + 7 LLM-judged behaviour tests (needs GROQ_API_KEY)
+uv run pytest tests/test_farm_logic.py   # 92 unit tests, no network, <1s
+uv run pytest                            # + 12 LLM-judged behaviour tests
+uv run python tests/red_team_live.py     # red-team transcripts for a human to read
 ```
 
 The unit tests cover the things that must not be wrong on a call: that the bag
@@ -112,6 +113,19 @@ diary. The judged tests check the agent answers in Hindi, calls tools instead of
 guessing, and never promises government money.
 
 ---
+
+## Persona, objectives and limits
+
+`SYSTEM_PROMPT` is six labelled sections — IDENTITY, OBJECTIVES, KNOWLEDGE,
+LANGUAGE, GUARDRAILS, STYLE — and a successful call is defined, not vibed: it
+ends with **one action, a number and a day**, every number from a tool call made
+*that turn*, and whatever the farmer did written to his diary.
+
+The guardrails are the part worth reading. Farmie will not name a pesticide off
+a guess, will not raise a dose, will not state an estimate as today's rate, will
+not answer for a sick animal, and will not claim to be a government officer. A
+farmer who says he swallowed pesticide is told to get to a hospital before
+anything else happens. Full attack list and results: **[RED_TEAM.md](RED_TEAM.md)**.
 
 ## Notes from building this
 

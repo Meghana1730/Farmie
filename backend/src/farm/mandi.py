@@ -14,6 +14,7 @@ import aiohttp
 
 from ._data import load
 from .crops import find_crop, msp_for
+from .text import spell_helplines
 
 # "Current Daily Price of Various Commodities from Various Markets (Mandi)"
 DATA_GOV_RESOURCE = "9ef84268-d588-465a-a308-a864a43d0070"
@@ -124,9 +125,10 @@ async def mandi_price(
         "price_band": band,
         "msp_per_quintal": msp.get("msp_per_quintal"),
         "msp_note_hi": msp.get("msp_note_hi"),
-        "disclaimer_hi": (
-            "यह आज का पक्का भाव नहीं, सिर्फ एक अंदाज़ा है। "
-            "आज का सही रेट ई नाम ऐप, अपनी मंडी समिति, या किसान कॉल सेंटर 1800-180-1551 से पता करें।"
+        "disclaimer_hi": spell_helplines(
+            "यह आज का पक्का भाव नहीं, सिर्फ एक अंदाज़ा है. "
+            "आज का सही रेट ई नाम ऐप, अपनी मंडी समिति, "
+            "या किसान कॉल सेंटर 1800-180-1551 से पता करें."
         ),
         "selling_advice_hi": _selling_advice(
             (band["low"] + band["high"]) / 2 if band else None,

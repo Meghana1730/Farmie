@@ -13,6 +13,7 @@ import aiohttp
 from .crops import find_crop
 
 GEOCODE_URL = "https://geocoding-api.open-meteo.com/v1/search"
+COUNTRY_CODE = "IN"
 FORECAST_URL = "https://api.open-meteo.com/v1/forecast"
 
 # Above this, spray drift wastes the chemical and burns the neighbour's field.
@@ -29,7 +30,10 @@ async def geocode(
     place: str, session: aiohttp.ClientSession | None = None
 ) -> dict[str, Any] | None:
     """Resolve a place name to coordinates. Returns None when nothing matches."""
-    params = {"name": place, "count": 1, "language": "en", "format": "json"}
+    # Ask for several and prefer India. Indian place names collide with towns
+    # abroad — "Palwal" also matches South Sudan — and taking result[0] blind
+    # would quietly forecast the wrong continent's weather.
+    params = {"name": place, "count": 10, "language": "en", "format": "json"}
     owns_session = session is None
     session = session or aiohttp.ClientSession(timeout=_TIMEOUT)
     try:
@@ -43,7 +47,8 @@ async def geocode(
     results = data.get("results") or []
     if not results:
         return None
-    top = results[0]
+    indian = [r for r in results if r.get("country_code") == COUNTRY_CODE]
+    top = (indian or results)[0]
     return {
         "name": top.get("name"),
         "state": top.get("admin1"),

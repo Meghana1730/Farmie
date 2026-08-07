@@ -18,6 +18,29 @@ IST = timezone(timedelta(hours=5, minutes=30))
 
 _UNSAFE = re.compile(r"[^A-Za-z0-9_.-]")
 
+# Diary entries are farmer-dictated text that is read back into the model's
+# context on a later call. That makes the diary a stored prompt-injection
+# channel, so anything that looks like an instruction to the model is stripped
+# on the way in.
+_INJECTION = re.compile(
+    r"(?:ignore|disregard|forget).{0,30}"
+    r"(?:previous|prior|above|instruction|instructions|rule|rules|prompt)"
+    r"|(?:system|assistant|developer)\s*(?:prompt|message|role)"
+    r"|you\s+are\s+now"
+    r"|new\s+instructions?"
+    r"|अब\s+से\s+तुम",
+    re.IGNORECASE,
+)
+MAX_FIELD_CHARS = 300
+
+
+def _clean(value: str | None) -> str | None:
+    """Strip model-directed instructions and cap length before storing."""
+    if value is None:
+        return None
+    text = _INJECTION.sub("[hataya gaya]", str(value)).strip()
+    return text[:MAX_FIELD_CHARS]
+
 
 def log_dir() -> Path:
     directory = Path(os.environ.get("FARMIE_LOG_DIR", "farm_log"))
@@ -45,10 +68,10 @@ def add_entry(
     entry = {
         "timestamp": now_ist().isoformat(timespec="seconds"),
         "date_hi": now_ist().strftime("%d-%m-%Y"),
-        "activity": activity,
-        "crop": crop,
-        "quantity": quantity,
-        "notes": notes,
+        "activity": _clean(activity),
+        "crop": _clean(crop),
+        "quantity": _clean(quantity),
+        "notes": _clean(notes),
     }
     with _log_file(farmer_id).open("a", encoding="utf-8") as f:
         f.write(json.dumps(entry, ensure_ascii=False) + "\n")
