@@ -119,10 +119,31 @@ Next.js (React, TypeScript), pnpm, LiveKit Agents UI, Tailwind CSS.
 
 ### Key files
 
+- `frontend/lib/strings.ts` — **every word the farmer reads**, in one place. Add UI copy here, not inline in components.
+- `frontend/components/app/view-controller.tsx` — the five-state machine: ready → connecting → live → ended, plus mic-denied and error
+- `frontend/components/app/status-views.tsx` — connecting, call ended, mic denied, error screens
+- `frontend/components/app/agent-status.tsx` — the live "who is talking" pill
+- `frontend/hooks/useMicPermission.ts` — asks for the mic *before* joining, so a denial is a screen and not a dead call
 - `frontend/app-config.ts` — branding, accent colours, visualizer, `agentName`
-- `frontend/app/page.tsx` — main page
 - `frontend/app/api/token/route.ts` — LiveKit token endpoint; sets up explicit agent dispatch from `AGENT_NAME`
 - `frontend/components/app/welcome-view.tsx` — Hindi welcome screen and example prompts
+
+### Frontend states
+
+The starter shipped two states — connected or not — which made the wait for the
+agent look identical to the welcome screen, and made hanging up dump you back to
+the start with no acknowledgement. There are now five:
+
+| State | What the farmer sees |
+| --- | --- |
+| `ready` | Sprout, tagline, five example questions, one big button |
+| `connecting` | "जुड़ रहे हैं" with a pulsing mark — never a blank screen |
+| `live` | Visualizer, live transcript, and the status pill |
+| `ended` | "बातचीत खत्म हुई" and a **फिर से बात करें** button |
+| `mic-denied` | What happened, then three numbered steps to fix it |
+
+`isConnected` from the room is the source of truth for `live`, because the agent
+can also hang up on its own after two silences — no button press would tell us.
 
 ### Running the frontend
 

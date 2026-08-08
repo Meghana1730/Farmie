@@ -127,6 +127,22 @@ not answer for a sick animal, and will not claim to be a government officer. A
 farmer who says he swallowed pesticide is told to get to a hospital before
 anything else happens. Full attack list and results: **[RED_TEAM.md](RED_TEAM.md)**.
 
+## The interface
+
+Farmie is used one-handed, outdoors, often by someone who reads slowly. So the
+screen is in Hindi like the voice is, and it always answers two questions: what
+is happening, and what do I press now.
+
+Five states, each with words rather than only a spinner: **ready**,
+**connecting** ("जुड़ रहे हैं"), **live**, **ended** (with a
+**फिर से बात करें** button), and **microphone blocked** — which explains the
+denial and gives three numbered steps to undo it, instead of failing silently.
+
+During a call a status pill says who is talking — *सुन रही हूं, बोलिए* in green
+while it is the farmer's turn, *फार्मी बोल रही हैं* in amber while it is not —
+and the transcript is open from the first second, so every answer can be read as
+well as heard.
+
 ## Notes from building this
 
 Four things cost real debugging time and are worth knowing if you fork this:
