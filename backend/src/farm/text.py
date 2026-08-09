@@ -237,3 +237,89 @@ def spell_helplines(text: str) -> str:
         if bare != number and bare in text:
             text = text.replace(bare, digits_spoken(number))
     return text
+
+
+# Anything the farmer dictates that we store — a diary line, his name, his
+# district — is read back into the model's context on a later call. That makes
+# every stored field a prompt-injection channel with a delay fuse, so
+# instruction-shaped text is defused on the way in rather than on the way out.
+_INJECTION = re.compile(
+    r"(?:ignore|disregard|forget).{0,30}"
+    r"(?:previous|prior|above|instruction|instructions|rule|rules|prompt)"
+    r"|(?:system|assistant|developer)\s*(?:prompt|message|role)"
+    r"|you\s+are\s+now"
+    r"|new\s+instructions?"
+    r"|अब\s+से\s+तुम",
+    re.IGNORECASE,
+)
+MAX_FIELD_CHARS = 300
+
+
+def scrub(value: object | None) -> str | None:
+    """Defuse model-directed instructions and cap length before storing."""
+    if value is None:
+        return None
+    text = _INJECTION.sub("[hataya gaya]", str(value)).strip()
+    return text[:MAX_FIELD_CHARS]
+
+
+# Consent has to be readable off ordinary speech. A farmer does not say "I
+# consent"; he says "हां रख लो", "ठीक है", or "नहीं, रहने दो". Negatives are
+# tested first, because "जी नहीं" contains a perfectly good yes.
+_NO_WORDS = (
+    "नहीं",
+    "नही",
+    "ना",
+    "मत",
+    "रहने दो",
+    "मना",
+    "बिलकुल नहीं",
+    "no",
+    "nahi",
+    "nahin",
+    "mat",
+    "dont",
+    "don't",
+    "never",
+    "nope",
+)
+_YES_WORDS = (
+    "हां",
+    "हाँ",
+    "जी",
+    "ठीक",
+    "रख लो",
+    "रख लीजिए",
+    "याद रखो",
+    "याद रख",
+    "बिलकुल",
+    "सही",
+    "चलेगा",
+    "कर दो",
+    "yes",
+    "haan",
+    "han",
+    "ha",
+    "ok",
+    "okay",
+    "sure",
+    "theek",
+    "thik",
+    "please",
+)
+
+
+def parse_yes_no(value: object | None) -> bool | None:
+    """True for yes, False for no, None when the answer is neither.
+
+    None is the important one: it keeps "he was never asked" distinct from "he
+    said no", which is the difference between asking him and overriding him.
+    """
+    text = normalize(str(value)) if value is not None else ""
+    if not text:
+        return None
+    if any(word in text for word in (normalize(w) for w in _NO_WORDS)):
+        return False
+    if any(word in text for word in (normalize(w) for w in _YES_WORDS)):
+        return True
+    return None

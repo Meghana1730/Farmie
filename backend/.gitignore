@@ -34,3 +34,9 @@ KMS
 
 # Farmie farmer diary (local data)
 farm_log/
+
+# Caller memory (SQLite). Real people's details — never committed.
+farm_data/
+*.db
+*.db-wal
+*.db-shm

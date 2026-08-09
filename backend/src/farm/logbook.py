@@ -14,32 +14,27 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
+from farm.text import MAX_FIELD_CHARS, scrub
+
+__all__ = [
+    "MAX_FIELD_CHARS",
+    "add_entry",
+    "days_since",
+    "erase",
+    "log_dir",
+    "now_ist",
+    "read_entries",
+]
+
 IST = timezone(timedelta(hours=5, minutes=30))
 
 _UNSAFE = re.compile(r"[^A-Za-z0-9_.-]")
 
-# Diary entries are farmer-dictated text that is read back into the model's
-# context on a later call. That makes the diary a stored prompt-injection
-# channel, so anything that looks like an instruction to the model is stripped
-# on the way in.
-_INJECTION = re.compile(
-    r"(?:ignore|disregard|forget).{0,30}"
-    r"(?:previous|prior|above|instruction|instructions|rule|rules|prompt)"
-    r"|(?:system|assistant|developer)\s*(?:prompt|message|role)"
-    r"|you\s+are\s+now"
-    r"|new\s+instructions?"
-    r"|अब\s+से\s+तुम",
-    re.IGNORECASE,
-)
-MAX_FIELD_CHARS = 300
-
-
-def _clean(value: str | None) -> str | None:
-    """Strip model-directed instructions and cap length before storing."""
-    if value is None:
-        return None
-    text = _INJECTION.sub("[hataya gaya]", str(value)).strip()
-    return text[:MAX_FIELD_CHARS]
+# Diary entries are farmer-dictated text read back into the model's context on a
+# later call, which makes the diary a stored prompt-injection channel. The
+# caller profile in `memory` is the same kind of channel, so both defuse their
+# input with the one scrubber in `text`.
+_clean = scrub
 
 
 def log_dir() -> Path:
@@ -142,3 +137,21 @@ def days_since(farmer_id: str, activity_keyword: str) -> int | None:
     if latest is None:
         return None
     return (now_ist() - latest).days
+
+
+def erase(farmer_id: str) -> dict[str, Any]:
+    """Delete a farmer's diary outright.
+
+    Half a deletion is worse than none: a caller who asks to be forgotten and is
+    only removed from the profile table would still have every activity he ever
+    dictated sitting on disk. `memory.forget` calls this so "forget me" means
+    the whole of it.
+    """
+    path = _log_file(farmer_id)
+    if not path.exists():
+        return {"erased": False, "entries_removed": 0}
+
+    with path.open(encoding="utf-8") as f:
+        removed = sum(1 for line in f if line.strip())
+    path.unlink()
+    return {"erased": True, "entries_removed": removed}

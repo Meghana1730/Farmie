@@ -10,6 +10,7 @@ import { StartAudioButton } from '@/components/agents-ui/start-audio-button';
 import { ViewController } from '@/components/app/view-controller';
 import { Toaster } from '@/components/ui/sonner';
 import { useAgentErrors } from '@/hooks/useAgentErrors';
+import { useCallerId } from '@/hooks/useCallerId';
 import { useDebugMode } from '@/hooks/useDebug';
 import { getSandboxTokenSource } from '@/lib/utils';
 
@@ -33,10 +34,15 @@ export function App({ appConfig }: AppProps) {
       : TokenSource.endpoint('/api/token');
   }, [appConfig]);
 
-  const session = useSession(
-    tokenSource,
-    appConfig.agentName ? { agentName: appConfig.agentName } : undefined
-  );
+  // Sent with the token request so the agent can look this farmer up. Undefined
+  // until the browser has hydrated, and undefined forever if storage is blocked
+  // — both cases simply mean the call is anonymous.
+  const callerId = useCallerId();
+
+  const session = useSession(tokenSource, {
+    ...(appConfig.agentName ? { agentName: appConfig.agentName } : {}),
+    ...(callerId ? { participantIdentity: callerId } : {}),
+  });
 
   return (
     <AgentSessionProvider session={session}>
