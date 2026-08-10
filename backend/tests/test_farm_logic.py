@@ -459,3 +459,32 @@ class TestSpeechOrderIndependence:
         """मक्की is what maize is called across much of the north."""
         assert find_crop("मक्की")["key"] == "maize"
         assert find_crop("makki")["key"] == "maize"
+
+
+class TestApiFailureFallback:
+    """Day 5 requirement: graceful failure handling out loud when APIs are down or timing out."""
+
+    @pytest.mark.asyncio
+    async def test_weather_api_failure_returns_graceful_fallback(self, monkeypatch) -> None:
+        async def mock_geocode(*args, **kwargs):
+            raise TimeoutError("Open-Meteo connection timed out")
+
+        monkeypatch.setattr(weather, "geocode", mock_geocode)
+        result = await weather.weather_report("Nashik")
+        assert not result["found"]
+        assert "error_hi" in result
+        assert "मौसम सेवा" in result["error_hi"]
+
+    @pytest.mark.asyncio
+    async def test_mandi_api_failure_falls_back_to_reference(self, monkeypatch) -> None:
+        monkeypatch.setenv("DATA_GOV_API_KEY", "test_key")
+
+        async def mock_live_prices(*args, **kwargs):
+            raise RuntimeError("data.gov.in API server error 500")
+
+        monkeypatch.setattr(mandi, "_live_prices", mock_live_prices)
+        result = await mandi.mandi_price("गेहूं")
+        assert result["found"]
+        assert result["source"] == "reference"
+        assert "अंदाज़ा" in result["disclaimer_hi"]
+

@@ -129,13 +129,20 @@ def _at(daily: dict[str, Any], key: str, index: int) -> float | None:
 
 async def weather_report(place: str, days: int = 3) -> dict[str, Any]:
     """Forecast for a named place, with spray advice derived from it."""
-    async with aiohttp.ClientSession(timeout=_TIMEOUT) as session:
-        location = await geocode(place, session=session)
-        if location is None:
-            return {"found": False, "place": place}
-        data = await forecast(
-            location["latitude"], location["longitude"], days=days, session=session
-        )
+    try:
+        async with aiohttp.ClientSession(timeout=_TIMEOUT) as session:
+            location = await geocode(place, session=session)
+            if location is None:
+                return {"found": False, "place": place}
+            data = await forecast(
+                location["latitude"], location["longitude"], days=days, session=session
+            )
+    except Exception as e:
+        return {
+            "found": False,
+            "place": place,
+            "error_hi": "मौसम सेवा से अभी संपर्क नहीं हो पा रहा है। कृपया कुछ समय बाद पुनः प्रयास करें।",
+        }
 
     rows = _daily_rows(data)
     current = data.get("current", {})
