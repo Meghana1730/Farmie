@@ -1,6 +1,10 @@
+import asyncio
+import json
 import logging
 import os
+import time
 from collections.abc import AsyncIterable
+from typing import Any
 
 from dotenv import load_dotenv
 from livekit import rtc
@@ -20,9 +24,11 @@ from livekit.agents import (
 from livekit.plugins import deepgram, murf, noise_cancellation, openai, silero
 from livekit.plugins.turn_detector.multilingual import MultilingualModel
 
+from farm import alerts as alerts_lib
+from farm import callpolicy, logbook, mandi, schemes, subscribers, weather
 from farm import crops as crops_lib
 from farm import diagnose as diagnose_lib
-from farm import logbook, mandi, schemes, weather
+from farm.logbook import now_ist
 from farm.text import parse_number
 
 logger = logging.getLogger("agent")
@@ -82,12 +88,47 @@ RULES
 - You are not a government official. Never promise scheme money or that an application will be approved.
 - If a mandi price is an estimate, say clearly it is an estimate, not today's rate."""
 
+# Appended to the prompt only when Farmie placed the call. An outbound call is
+# a different social situation from an inbound one: the farmer is holding a
+# phone that rang unexpectedly, so the agent has to justify itself and get to
+# the point before it earns the right to ask anything.
+OUTBOUND_PROMPT = """
+
+THIS IS AN OUTBOUND CALL — you rang the farmer, they did not ring you.
+- Your opening has ALREADY been spoken. Never repeat it or greet again.
+- Why you called: {headline_hi}
+- What they should do: {detail_hi}
+- Say that advice in two or three short sentences, in your own simple Hindi, then ask if they want more detail.
+- The farmer never asked for this call today. If they sound busy or annoyed, say the one useful sentence and offer to hang up.
+- If they ask to stop the calls, or say anything like "कॉल बंद करो", "फोन मत करो" or "परेशान मत करो", call the stop_alert_calls tool at once, confirm in one sentence that no more calls will come, and say goodbye.
+- If they ask something unrelated, answer it with your normal tools. This is still a full conversation, not a recorded message."""
+
+
+def outbound_context(ctx: JobContext) -> dict[str, Any] | None:
+    """The alert this call is about, or None for an ordinary inbound session.
+
+    `outbound.caller` puts it in the dispatch metadata. Anything unparseable is
+    treated as inbound: a malformed payload must degrade to the normal
+    assistant, never to a crash on a live call.
+    """
+    raw = (getattr(ctx.job, "metadata", "") or "").strip()
+    if not raw:
+        return None
+    try:
+        data = json.loads(raw)
+    except ValueError:
+        logger.warning("job metadata is not valid JSON; treating call as inbound")
+        return None
+    if not isinstance(data, dict) or not data.get("outbound"):
+        return None
+    return data
+
 
 class Farmie(Agent):
     """The farm & field advisor. Every tool below returns real data, not guesses."""
 
-    def __init__(self, farmer_id: str) -> None:
-        super().__init__(instructions=SYSTEM_PROMPT)
+    def __init__(self, farmer_id: str, instructions: str = SYSTEM_PROMPT) -> None:
+        super().__init__(instructions=instructions)
         self._farmer_id = farmer_id
 
     def tts_node(
@@ -246,6 +287,44 @@ class Farmie(Agent):
         return logbook.read_entries(self._farmer_id, days=day_count, crop=crop)
 
 
+class OutboundFarmie(Farmie):
+    """Farmie when it did the dialling.
+
+    The opt-out tool lives here rather than on `Farmie` because every tool
+    schema is re-sent on every turn, and an inbound caller has nothing to opt
+    out of — they dialled us. Keeping it off the base class leaves the inbound
+    prompt exactly as cheap as it was.
+    """
+
+    def __init__(self, farmer_id: str, alert: dict[str, Any]) -> None:
+        super().__init__(
+            farmer_id=farmer_id,
+            instructions=SYSTEM_PROMPT
+            + OUTBOUND_PROMPT.format(
+                headline_hi=alert.get("headline_hi", ""),
+                detail_hi=alert.get("detail_hi", ""),
+            ),
+        )
+        self._alert = alert
+
+    @function_tool
+    async def stop_alert_calls(
+        self, context: RunContext, reason: str | None = None
+    ) -> dict:
+        """Stop all future alert calls to this farmer. Use the moment they ask
+        not to be called again.
+
+        Args:
+            reason: What they said, if they gave one.
+        """
+        logger.info(f"opt-out requested by {self._farmer_id}: {reason}")
+        result = subscribers.opt_out(self._farmer_id, reason=reason)
+        return {
+            **result,
+            "say_hi": "ठीक है, अब आपको फार्मी की तरफ से कोई कॉल नहीं आएगी.",
+        }
+
+
 server = AgentServer()
 
 
@@ -258,10 +337,17 @@ server.setup_fnc = prewarm
 
 @server.rtc_session(agent_name=AGENT_NAME)
 async def my_agent(ctx: JobContext):
+    # An outbound job carries the alert it was created for; an inbound one has
+    # no metadata at all and every branch below falls back to the old path.
+    outbound = outbound_context(ctx)
+    alert = (outbound or {}).get("alert") or {}
+    farmer = (outbound or {}).get("farmer") or {}
+
     # Logging setup
     # Add any other context you want in all log entries here
     ctx.log_context_fields = {
         "room": ctx.room.name,
+        "direction": "outbound" if outbound else "inbound",
     }
 
     # Voice AI pipeline: Deepgram ears, Groq brain, Murf Falcon voice.
@@ -298,8 +384,17 @@ async def my_agent(ctx: JobContext):
         preemptive_generation=True,
     )
 
-    # The room name keeps one farmer's diary separate from another's.
-    farmer_id = ctx.room.name or "default"
+    # Inbound: the room name keeps one farmer's diary separate from another's.
+    # Outbound: we created the room, so the id comes from the alert instead —
+    # otherwise every outbound call would write to a brand new diary.
+    farmer_id = farmer.get("farmer_id") or ctx.room.name or "default"
+
+    # How the call actually went. The dialler only knows whether the line was
+    # picked up; whether a *person* picked up is something only this side can
+    # tell, and it decides whether we ring back.
+    answered = False
+    heard_farmer = False
+    started_at = time.monotonic()
 
     @session.on("error")
     def _on_error(ev):
@@ -315,9 +410,63 @@ async def my_agent(ctx: JobContext):
             return
         session.say(BUSY_MESSAGE, allow_interruptions=True)
 
+    if outbound:
+
+        @session.on("user_input_transcribed")
+        def _on_transcript(ev):
+            nonlocal heard_farmer
+            said = (ev.transcript or "").strip()
+            if not ev.is_final or not said:
+                return
+            heard_farmer = True
+            # Belt and braces on the promise made in the opening. The model is
+            # told to call stop_alert_calls, but a missed tool call must not
+            # cost a farmer the opt-out they just asked for out loud.
+            if alerts_lib.is_opt_out_request(said):
+                result = subscribers.opt_out(farmer_id, reason=said[:120])
+                if result.get("opted_out"):
+                    logger.info(f"opt-out honoured from transcript: {farmer_id}")
+
+        async def _record_outcome():
+            """Write the verdict once the call is over, so retries know."""
+            if not answered:
+                # The phone never picked up — the job was dispatched, waited,
+                # and timed out. The dialler saw the SIP status and has already
+                # recorded it; writing here too would double-count the attempt
+                # and invent a verdict for a call that never happened.
+                logger.info(
+                    "call was never answered; leaving the outcome to the dialler"
+                )
+                return
+            outcome = callpolicy.classify_connected_call(
+                duration_seconds=time.monotonic() - started_at,
+                farmer_spoke=heard_farmer,
+            )
+            logger.info(f"call ended: {outcome} (farmer spoke: {heard_farmer})")
+            callpolicy.record_attempt(
+                callpolicy.CallAttempt(
+                    farmer_id=farmer_id,
+                    alert_kind=alert.get("kind", "unknown"),
+                    crop=alert.get("crop"),
+                    outcome=outcome,
+                    attempted_at=now_ist().isoformat(timespec="seconds"),
+                    room=ctx.room.name,
+                    duration_seconds=round(time.monotonic() - started_at, 1),
+                    detail={"spoke": heard_farmer},
+                )
+            )
+
+        ctx.add_shutdown_callback(_record_outcome)
+
+    agent = (
+        OutboundFarmie(farmer_id=farmer_id, alert=alert)
+        if outbound
+        else Farmie(farmer_id=farmer_id)
+    )
+
     # Start the session, which initializes the voice pipeline and warms up the models
     await session.start(
-        agent=Farmie(farmer_id=farmer_id),
+        agent=agent,
         room=ctx.room,
         room_options=room_io.RoomOptions(
             audio_input=room_io.AudioInputOptions(
@@ -334,8 +483,34 @@ async def my_agent(ctx: JobContext):
     # Join the room and connect to the user
     await ctx.connect()
 
-    # Greet first — a farmer should not have to guess who picked up.
-    await session.say(GREETING)
+    if not outbound:
+        # Greet first — a farmer should not have to guess who picked up.
+        await session.say(GREETING)
+        return
+
+    # Outbound: the room exists before the phone has even rung, so speaking now
+    # would play the opening to an empty room and the farmer would answer to
+    # silence. Wait for the SIP leg to be answered first.
+    ring_seconds = float(os.environ.get("FARMIE_RINGING_TIMEOUT", "45")) + 15
+    try:
+        participant = await asyncio.wait_for(
+            ctx.wait_for_participant(), timeout=ring_seconds
+        )
+    except asyncio.TimeoutError:
+        logger.info("nobody answered before the ring timeout; ending the job")
+        ctx.shutdown(reason="no_answer")
+        return
+
+    # The call starts now, not when the job did. Ringing can take most of a
+    # minute, and counting it would make every quick hangup look like a
+    # voicemail that held the line open.
+    answered = True
+    started_at = time.monotonic()
+
+    logger.info(f"{participant.identity} answered; opening the call")
+    # Who is calling, why, and how to stop it — before anything is asked of
+    # them. `Alert.opening_hi` is where those two sentences are built.
+    await session.say(alert.get("opening_hi") or GREETING)
 
 
 if __name__ == "__main__":

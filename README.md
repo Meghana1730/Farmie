@@ -21,6 +21,22 @@ Built on [Murf Falcon](https://murf.ai/api/docs/text-to-speech/streaming) TTS an
 
 Nine tools, in four areas: **field advisory** (weather, spraying, irrigation, diagnosis, fertiliser, sowing calendar), **mandi prices**, **government schemes**, and a **spoken farm diary**.
 
+### It also calls you
+
+Farmie doesn't only wait to be asked. It rings the farmer when something on
+their field changes:
+
+| Trigger                                              | The call                                                          |
+| ---------------------------------------------------- | ----------------------------------------------------------------- |
+| Mandi rate clears the price they said they'd sell at | "आज नासिक मंडी में प्याज 2400 रुपये क्विंटल, आपके लक्ष्य से ऊपर"  |
+| Weather turns favourable for a disease on their crop | "अगले कुछ दिन गेहूं में पीले रतुए के लिए ख़तरे वाले हैं"           |
+| Heavy rain or storm wind coming                      | "अगले तीन दिन में 45 मिलीमीटर बारिश, कटी फसल ढक दें"              |
+
+Because the farmer didn't ask for that call, the first two sentences always say
+**who is calling, why, and how to stop it** — and saying "कॉल बंद करो" really
+does stop it. Setup, outcome handling and retry rules are in
+[backend/OUTBOUND.md](backend/OUTBOUND.md).
+
 ---
 
 ## Architecture
@@ -101,15 +117,17 @@ cd backend && uv run python src/agent.py console
 
 ```bash
 cd backend
-uv run pytest tests/test_farm_logic.py   # 72 unit tests, no network, <1s
+uv run pytest tests/test_farm_logic.py tests/test_outbound_logic.py  # 161 unit tests, no network, <1s
 uv run pytest                            # + 7 LLM-judged behaviour tests (needs GROQ_API_KEY)
 ```
 
 The unit tests cover the things that must not be wrong on a call: that the bag
 counts really do supply the required N, P and K; that a paddy disease is never
 offered to someone asking about wheat; that one farmer cannot read another's
-diary. The judged tests check the agent answers in Hindi, calls tools instead of
-guessing, and never promises government money.
+diary. For outbound, that we never dial someone who opted out, never ring at
+night, never chase a farmer who declined, and that every alert's opening says
+who is calling and how to stop it. The judged tests check the agent answers in
+Hindi, calls tools instead of guessing, and never promises government money.
 
 ---
 
@@ -160,7 +178,16 @@ Farmie/
 │   │       ├── schemes.py      # government scheme lookup
 │   │       ├── logbook.py      # the farm diary, one JSONL file per farmer
 │   │       ├── text.py         # Hindi/romanised/English matching, number parsing
-│   │       └── data/*.json     # crops, pests, schemes, price bands
+│   │       ├── alerts.py       # what is worth an outbound call + the opening lines
+│   │       ├── subscribers.py  # who consented to be called, and opt-out
+│   │       ├── callpolicy.py   # outcomes, retries, calling hours, attempt history
+│   │       └── data/*.json     # crops, pests, schemes, price bands, alert rules
+│   │   └── outbound/           # the only package that talks LiveKit SIP
+│   │       ├── trunk.py        # create the outbound SIP trunk (run once)
+│   │       ├── caller.py       # dispatch the agent, dial, classify the outcome
+│   │       ├── watch.py        # scan the call list and place the calls
+│   │       └── register.py     # add/remove farmers on the call list
+│   ├── OUTBOUND.md             # outbound setup guide (Linphone / Twilio)
 │   └── tests/
 ├── frontend/                   # Next.js voice UI, rebranded for Farmie
 └── start_app.ps1 / .sh

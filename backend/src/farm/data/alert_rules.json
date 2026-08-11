@@ -1,0 +1,113 @@
+{
+  "_note": "Weather conditions that make an outbound warning call worth placing. pest_key must exist in pests.json. Temperatures in Celsius, humidity in percent, rain in millimetres.",
+  "_source": "Standard ICAR / state agriculture university advisories for each disease's favourable weather window.",
+
+  "pest_risk": [
+    {
+      "pest_key": "wheat_yellow_rust",
+      "crops": ["wheat"],
+      "temp_min_c": 8,
+      "temp_max_c": 22,
+      "humidity_min_pct": 80,
+      "consecutive_days": 2,
+      "reason_hi": "ठंडा और नम मौसम पीले रतुए के लिए सबसे अनुकूल है"
+    },
+    {
+      "pest_key": "mustard_white_rust",
+      "crops": ["mustard"],
+      "temp_min_c": 10,
+      "temp_max_c": 22,
+      "humidity_min_pct": 85,
+      "consecutive_days": 2,
+      "reason_hi": "सरसों में सफेद रतुआ ठंड और ज़्यादा नमी में तेज़ी से फैलता है"
+    },
+    {
+      "pest_key": "potato_late_blight",
+      "crops": ["potato", "tomato"],
+      "temp_min_c": 10,
+      "temp_max_c": 24,
+      "humidity_min_pct": 85,
+      "consecutive_days": 2,
+      "reason_hi": "ठंडी नम हवा और कोहरे में पछेती झुलसा दो तीन दिन में पूरा खेत पकड़ लेता है"
+    },
+    {
+      "pest_key": "paddy_blast",
+      "crops": ["paddy"],
+      "temp_min_c": 20,
+      "temp_max_c": 30,
+      "humidity_min_pct": 88,
+      "consecutive_days": 2,
+      "reason_hi": "लगातार नमी और हल्की गर्मी में धान का झुलसा रोग फैलता है"
+    },
+    {
+      "pest_key": "paddy_bph",
+      "crops": ["paddy"],
+      "temp_min_c": 25,
+      "temp_max_c": 33,
+      "humidity_min_pct": 85,
+      "consecutive_days": 3,
+      "reason_hi": "गरम और उमस भरे मौसम में भूरा फुदका तेज़ी से बढ़ता है"
+    },
+    {
+      "pest_key": "onion_purple_blotch",
+      "crops": ["onion"],
+      "temp_min_c": 20,
+      "temp_max_c": 30,
+      "humidity_min_pct": 80,
+      "rain_mm_min": 5,
+      "consecutive_days": 2,
+      "reason_hi": "बारिश के बाद की नमी में प्याज पर बैंगनी धब्बा रोग लगता है"
+    },
+    {
+      "pest_key": "onion_thrips",
+      "crops": ["onion"],
+      "temp_min_c": 28,
+      "temp_max_c": 42,
+      "humidity_max_pct": 60,
+      "consecutive_days": 3,
+      "reason_hi": "सूखा और गरम मौसम थ्रिप्स के लिए सबसे अनुकूल है"
+    },
+    {
+      "pest_key": "cotton_whitefly",
+      "crops": ["cotton"],
+      "temp_min_c": 30,
+      "temp_max_c": 42,
+      "humidity_max_pct": 65,
+      "consecutive_days": 3,
+      "reason_hi": "लंबी गर्मी और सूखे में कपास पर सफेद मक्खी बढ़ जाती है"
+    },
+    {
+      "pest_key": "maize_fall_armyworm",
+      "crops": ["maize"],
+      "temp_min_c": 22,
+      "temp_max_c": 32,
+      "humidity_min_pct": 70,
+      "consecutive_days": 2,
+      "reason_hi": "गरम नम मौसम में फॉल आर्मीवर्म की सुंडी तेज़ी से बढ़ती है"
+    },
+    {
+      "pest_key": "gram_pod_borer",
+      "crops": ["gram", "tur"],
+      "temp_min_c": 20,
+      "temp_max_c": 30,
+      "humidity_min_pct": 75,
+      "consecutive_days": 2,
+      "reason_hi": "फूल और फली बनते समय की नमी में फली छेदक सुंडी लगती है"
+    }
+  ],
+
+  "rain": {
+    "heavy_mm": 35,
+    "very_heavy_mm": 70,
+    "days_ahead": 3,
+    "storm_wind_kmh": 40,
+    "headline_hi": "अगले {days} दिन में लगभग {mm} मिलीमीटर बारिश का अनुमान है",
+    "harvest_warning_hi": "कटी हुई फसल और खलिहान ढक दें, और खेत से पानी निकलने की नाली खोल दें।",
+    "spray_warning_hi": "अभी कोई दवा या खाद न छिड़कें, बारिश में धुल जाएगी।"
+  },
+
+  "price": {
+    "_note": "How far past the farmer's threshold the rate must go before it is worth a phone call. Prevents ringing on a ten rupee wobble.",
+    "min_margin_pct": 2.0
+  }
+}
