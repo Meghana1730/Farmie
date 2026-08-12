@@ -25,9 +25,21 @@ from livekit.plugins import deepgram, murf, noise_cancellation, openai, silero
 from livekit.plugins.turn_detector.multilingual import MultilingualModel
 
 from farm import alerts as alerts_lib
-from farm import callpolicy, logbook, mandi, schemes, subscribers, weather
-from farm import crops as crops_lib
-from farm import diagnose as diagnose_lib
+from farm import (
+    callpolicy,
+    escalation,
+    logbook,
+    mandi,
+    schemes,
+    subscribers,
+    weather,
+)
+from farm import (
+    crops as crops_lib,
+)
+from farm import (
+    diagnose as diagnose_lib,
+)
 from farm.logbook import now_ist
 from farm.text import parse_number
 
@@ -76,9 +88,16 @@ VOICE STYLE
 - Say numbers as words, e.g. "दो बोरी यूरिया".
 - Most important thing first, then ask if they want more.
 
-TOOLS — always call them, never guess:
+TOOLS — always call them immediately, never guess:
 weather and spray timing, irrigation, pest/disease diagnosis, fertiliser bags,
-sowing calendar, mandi price and MSP, government schemes, and the farm diary.
+sowing calendar, mandi price and MSP, government schemes, farm diary (save_to_farm_diary), and request_human_help.
+
+HUMAN HELP ESCALATION
+- If severe unknown crop problem occurs OR market data is missing/disputed, offer human help.
+- ONLY for request_human_help: ask verbal permission first ("क्या मैं आपकी जानकारी कृषि विशेषज्ञ को भेज दूं?"). For all other tools (like farm diary), call them directly.
+- If farmer agrees to human help, call request_human_help with farmer_permission_granted="true".
+- If farmer refuses human help, do not call request_human_help.
+- After escalation, state reference ID (e.g. FRM-7842) and next steps.
 
 RULES
 - Pass place names to tools in English (Nashik, Karnal, Indore); answer the farmer in Hindi.
@@ -285,6 +304,39 @@ class Farmie(Agent):
         day_count = int(parse_number(days) or 30)
         logger.info(f"diary read: last {day_count} days, crop={crop}")
         return logbook.read_entries(self._farmer_id, days=day_count, crop=crop)
+
+    @function_tool
+    async def request_human_help(
+        self,
+        context: RunContext,
+        reason_type: str,
+        summary: str,
+        urgency: str = "medium",
+        follow_up_method: str = "phone_call",
+        farmer_permission_granted: str = "true",
+    ) -> dict:
+        """Escalate to a human agricultural specialist when a crop issue is severe/unknown or mandi data is missing/disputed.
+
+        ALWAYS ask the farmer for verbal permission before calling this tool.
+
+        Args:
+            reason_type: Reason: 'severe_crop_issue' or 'missing_mandi_data'.
+            summary: Short summary of who, issue, agent checks done, follow-up. NO passwords/OTPs/PINs.
+            urgency: 'low', 'medium', 'high', or 'emergency'.
+            follow_up_method: 'phone_call', 'sms', or 'whatsapp'.
+            farmer_permission_granted: 'true' if farmer consented, 'false' if refused.
+        """
+        logger.info(
+            f"escalation request: farmer={self._farmer_id} reason={reason_type} urgency={urgency} permission={farmer_permission_granted}"
+        )
+        return escalation.create_escalation(
+            farmer_id=self._farmer_id,
+            reason_type=reason_type,
+            summary=summary,
+            urgency=urgency,
+            follow_up_method=follow_up_method,
+            consent_given=farmer_permission_granted,
+        )
 
 
 class OutboundFarmie(Farmie):

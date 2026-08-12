@@ -24,6 +24,7 @@ function WelcomeImage() {
 // What the farmer can actually ask for — shown so the first question is easy.
 const EXAMPLES = [
   'गेहूं में पीले धब्बे आ रहे हैं',
+  'गंभीर बीमारी आ गई है, विशेषज्ञ सहायता चाहिए',
   'दो एकड़ में कितनी खाद डालूं',
   'आज छिड़काव करूं या नहीं',
   'प्याज का मंडी भाव क्या है',
@@ -61,9 +62,17 @@ export const WelcomeView = ({
           ))}
         </ul>
 
-        <Button size="lg" onClick={onStartCall} className="mt-7 w-64 rounded-full font-semibold">
-          {startButtonText}
-        </Button>
+        <div className="mt-7 flex flex-col items-center gap-3">
+          <Button size="lg" onClick={onStartCall} className="w-64 rounded-full font-semibold">
+            {startButtonText}
+          </Button>
+          <a
+            href="/escalations"
+            className="text-xs font-medium text-emerald-600 dark:text-emerald-400 hover:underline flex items-center gap-1"
+          >
+            📋 human escalation dashboard (Day 7) →
+          </a>
+        </div>
 
         <p className="text-muted-foreground mt-3 text-xs">माइक्रोफ़ोन की अनुमति देनी होगी</p>
       </section>
