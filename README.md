@@ -37,6 +37,35 @@ Because the farmer didn't ask for that call, the first two sentences always say
 does stop it. Setup, outcome handling and retry rules are in
 [backend/OUTBOUND.md](backend/OUTBOUND.md).
 
+### And it tells you whether it worked
+
+**A Farmie call succeeds when the farmer leaves with the answer they rang for** —
+a tool returned real advice, or a human-help ticket was raised with their
+consent. Everything else is a failure with a reason attached, because "68%
+success" only means something next to *why* the other 32% didn't land.
+
+Every call, browser or phone, writes one row when it ends — outcome, failure
+reason, which tools answered, how long the farmer waited for Farmie to start
+speaking. `/analytics` reads those rows:
+
+| Panel            | What it answers                                                        |
+| ---------------- | ---------------------------------------------------------------------- |
+| Three headline numbers | Total calls, successful, failed — straight from SQL, never hardcoded |
+| Calls per day    | Fourteen days, each column split into successful and the remainder      |
+| Why calls failed | Nobody spoke · hung up before asking · no answerable question · data not available · provider error · farmer declined |
+| Where calls came from | Browser against phone, with average call length and reply latency  |
+| Recent calls     | Time, channel, length, latency, which tools answered, outcome           |
+
+**Nothing private goes on it.** No transcripts, no phone numbers, no names, no
+OTPs or account details. A caller is a salted reference like `F-9C3A`, and the
+only record of what was discussed is which tool answered — never what the farmer
+said. The privacy test asserts the exact set of columns, so a new field cannot
+slip in unnoticed.
+
+A failed call is usually not a bug. A farmer who rings off before asking, or who
+says "stop calling me", produced a call that never reached the success
+condition — worth counting honestly rather than explaining away.
+
 ---
 
 ## Architecture
@@ -105,6 +134,16 @@ Then, from the repo root:
 
 Open **http://localhost:3000**, press **बात शुरू करें**, allow the microphone, and speak.
 
+Two dashboards sit alongside the app, both reading what the agent writes:
+
+| Route                                                   | What it is                                    |
+| ------------------------------------------------------- | --------------------------------------------- |
+| [/analytics](http://localhost:3000/analytics)           | Call outcomes — total, successful, failed      |
+| [/escalations](http://localhost:3000/escalations)       | Human-help tickets raised during calls         |
+
+Both start empty and fill up as calls happen. To see the numbers without the
+browser: `cd backend && uv run python -m farm.analytics`.
+
 To try it without the browser at all:
 
 ```bash
@@ -117,7 +156,7 @@ cd backend && uv run python src/agent.py console
 
 ```bash
 cd backend
-uv run pytest tests/test_farm_logic.py tests/test_outbound_logic.py  # 161 unit tests, no network, <1s
+uv run pytest tests/test_farm_logic.py tests/test_outbound_logic.py tests/test_analytics.py  # 207 unit tests, no network, <2s
 uv run pytest                            # + 7 LLM-judged behaviour tests (needs GROQ_API_KEY)
 ```
 
@@ -126,8 +165,11 @@ counts really do supply the required N, P and K; that a paddy disease is never
 offered to someone asking about wheat; that one farmer cannot read another's
 diary. For outbound, that we never dial someone who opted out, never ring at
 night, never chase a farmer who declined, and that every alert's opening says
-who is calling and how to stop it. The judged tests check the agent answers in
-Hindi, calls tools instead of guessing, and never promises government money.
+who is calling and how to stop it. For analytics, that a call is counted exactly
+once however often the job shuts down, that each failure lands in the right
+category, and that no name, transcript or free text can reach the dashboard.
+The judged tests check the agent answers in Hindi, calls tools instead of
+guessing, and never promises government money.
 
 ---
 
@@ -181,6 +223,7 @@ Farmie/
 │   │       ├── alerts.py       # what is worth an outbound call + the opening lines
 │   │       ├── subscribers.py  # who consented to be called, and opt-out
 │   │       ├── callpolicy.py   # outcomes, retries, calling hours, attempt history
+│   │       ├── analytics.py    # did the call succeed? SQLite + the dashboard feed
 │   │       └── data/*.json     # crops, pests, schemes, price bands, alert rules
 │   │   └── outbound/           # the only package that talks LiveKit SIP
 │   │       ├── trunk.py        # create the outbound SIP trunk (run once)
@@ -190,6 +233,9 @@ Farmie/
 │   ├── OUTBOUND.md             # outbound setup guide (Linphone / Twilio)
 │   └── tests/
 ├── frontend/                   # Next.js voice UI, rebranded for Farmie
+│   ├── app/analytics/          # the call analytics dashboard
+│   ├── app/escalations/        # the human-help board
+│   └── components/analytics/   # glass panels and hand-written SVG charts
 └── start_app.ps1 / .sh
 ```
 

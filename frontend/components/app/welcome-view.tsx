@@ -66,12 +66,20 @@ export const WelcomeView = ({
           <Button size="lg" onClick={onStartCall} className="w-64 rounded-full font-semibold">
             {startButtonText}
           </Button>
-          <a
-            href="/escalations"
-            className="text-xs font-medium text-emerald-600 dark:text-emerald-400 hover:underline flex items-center gap-1"
-          >
-            📋 human escalation dashboard (Day 7) →
-          </a>
+          <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1">
+            <a
+              href="/escalations"
+              className="flex items-center gap-1 text-xs font-medium text-emerald-600 hover:underline dark:text-emerald-400"
+            >
+              📋 human escalation dashboard (Day 7) →
+            </a>
+            <a
+              href="/analytics"
+              className="flex items-center gap-1 text-xs font-medium text-emerald-600 hover:underline dark:text-emerald-400"
+            >
+              📊 call analytics dashboard (Day 8) →
+            </a>
+          </div>
         </div>
 
         <p className="text-muted-foreground mt-3 text-xs">माइक्रोफ़ोन की अनुमति देनी होगी</p>

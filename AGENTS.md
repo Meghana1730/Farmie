@@ -56,8 +56,41 @@ Domain logic lives here, deliberately free of LiveKit imports so it can be teste
 | `alerts.py`   | What is worth an outbound call, and the two opening sentences       |
 | `subscribers.py` | Who consented to be called, and opt-out                         |
 | `callpolicy.py`  | Call outcomes, retry rules, calling-hours window, attempt history |
+| `analytics.py`   | Did the call succeed? SQLite store + the dashboard snapshot     |
 
 To change what Farmie *knows*, edit `src/farm/data/*.json`. To change how it *speaks*, edit `SYSTEM_PROMPT`.
+
+### Call analytics
+
+**A call succeeds when the farmer leaves with the answer they rang for** — at
+least one advisory tool returned real data (weather, spray window, irrigation,
+diagnosis, fertiliser, sowing calendar, mandi price, scheme, farm diary), or a
+human-help ticket was raised with their consent. Anything else is a failure with
+a reason: `no_answer`, `no_speech`, `hangup_early`, `no_request`, `tool_failure`,
+`api_error`, `user_declined`. A failure is usually not a bug — a farmer who rings
+off before asking simply did not reach the condition.
+
+`agent.py` keeps an `analytics.CallTally` per session, feeds it raw events
+(transcripts, tool results, pipeline errors, time-to-speak) and writes one row at
+shutdown. Browser and SIP calls run the same path. Calls that never connect are
+written by `outbound/caller.py` instead, keyed on the room name so the dialler's
+row and the agent's verdict collapse into one call.
+
+- **Store:** a `calls` table in `farm_data/farmie.db`, the same SQLite file the
+  caller memory uses. Override with `FARMIE_DB`.
+- **Dashboard feed:** every write also projects aggregates to
+  `farm_log/call_analytics.json`, because the Next.js route has no SQLite driver
+  and should not grow one for three numbers.
+- **Privacy:** the table holds no transcript, phone number or name. The caller is
+  a salted hash (`F-9C3A`, salt `FARMIE_ANALYTICS_SALT`) and the only record of
+  what was discussed is the tool name, from the closed set in `TOPICS`. The
+  privacy tests assert the exact set of columns, so a new field has to be added
+  deliberately.
+- **In a terminal:** `uv run python -m farm.analytics` prints the numbers and
+  rewrites the snapshot.
+
+To change what counts as success, edit `analytics.classify` and the cases in
+`tests/test_analytics.py::TestClassify` — nothing else decides it.
 
 ### Key package: `backend/src/outbound/`
 
@@ -120,12 +153,13 @@ uv run ruff format .
 ### Testing
 
 ```bash
-uv run pytest tests/test_farm_logic.py tests/test_outbound_logic.py  # 161 unit tests, no network, <1s
+uv run pytest tests/test_farm_logic.py tests/test_outbound_logic.py tests/test_analytics.py  # 207 unit tests, no network, <2s
 uv run pytest                            # + 7 LLM-judged evals (needs GROQ_API_KEY)
 ```
 
 - `tests/test_farm_logic.py` — deterministic. Add cases here when you touch anything in `src/farm/`.
 - `tests/test_outbound_logic.py` — deterministic. Consent, calling hours, retry rules, alert triggers and the call opening. Uses `tmp_path` so it never touches a real call list.
+- `tests/test_analytics.py` — deterministic. What counts as a successful call, how each failure is categorised, that a call is counted exactly once, and that nothing private reaches the dashboard. Points `FARMIE_DB` and `FARMIE_LOG_DIR` at `tmp_path`.
 - `tests/test_agent.py` — runs the real prompt and tools, judged by an LLM. These are paced with a fixture to stay under the Groq per-minute cap; without it, later tests fail with 429s that look like agent bugs.
 
 When modifying the system prompt or adding tools, write tests first.
@@ -146,6 +180,27 @@ Next.js (React, TypeScript), pnpm, LiveKit Agents UI, Tailwind CSS.
 - `frontend/app/page.tsx` — main page
 - `frontend/app/api/token/route.ts` — LiveKit token endpoint; sets up explicit agent dispatch from `AGENT_NAME`
 - `frontend/components/app/welcome-view.tsx` — Hindi welcome screen and example prompts
+- `frontend/app/analytics/page.tsx` — the call analytics dashboard, `/analytics`
+- `frontend/components/analytics/` — the glass panels, the SVG charts, the icons
+- `frontend/lib/farm-log.ts` — finds the backend's `farm_log/` from the frontend's working directory; used by both dashboard routes
+
+### The dashboards
+
+Both are dark-only client pages that poll their API every four seconds, and both
+read files the Python agent writes — they compute nothing themselves.
+
+| Route          | Reads                       | Shows                                            |
+| -------------- | --------------------------- | ------------------------------------------------ |
+| `/escalations` | `farm_log/escalations.json` | Human-help tickets, and marking them resolved     |
+| `/analytics`   | `farm_log/call_analytics.json` | Total / successful / failed calls, and the rest |
+
+Charts on `/analytics` are hand-written SVG in `components/analytics/charts.tsx`
+— there is no charting dependency. Two things there are load-bearing rather than
+stylistic, and both have the reasoning in comments: successful calls are green
+against a **neutral** remainder rather than red (green-vs-red is the one pair a
+red-green colourblind reader cannot separate), and the trend chart measures its
+container with a **callback ref** (it renders an empty state until the first
+fetch lands, so a mount effect would measure a node that does not exist yet).
 
 ### Running the frontend
 

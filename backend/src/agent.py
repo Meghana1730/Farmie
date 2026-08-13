@@ -26,6 +26,7 @@ from livekit.plugins.turn_detector.multilingual import MultilingualModel
 
 from farm import alerts as alerts_lib
 from farm import (
+    analytics,
     callpolicy,
     escalation,
     logbook,
@@ -443,10 +444,33 @@ async def my_agent(ctx: JobContext):
 
     # How the call actually went. The dialler only knows whether the line was
     # picked up; whether a *person* picked up is something only this side can
-    # tell, and it decides whether we ring back.
-    answered = False
+    # tell, and it decides whether we ring back. An inbound caller dialled us,
+    # so for them "answered" is true from the first line of this function.
+    answered = not outbound
     heard_farmer = False
     started_at = time.monotonic()
+
+    # Day 8: one analytics row per call, browser or phone, written at shutdown.
+    # The tally only counts — whether the farmer got what they rang for is
+    # decided by `farm.analytics`, which is testable without a live session.
+    #
+    # An outbound room name carries a uuid, so keying on it lets the dialler's
+    # "never answered" row and this side's verdict collapse into one call. An
+    # inbound room name comes from the token endpoint, which picks from ten
+    # thousand, so an inbound call is keyed on the job it ran as instead.
+    job_id = getattr(ctx.job, "id", "") or ""
+    tally = analytics.CallTally(
+        call_id=ctx.room.name if outbound else (job_id or ctx.room.name),
+        channel=analytics.CHANNEL_SIP if outbound else analytics.CHANNEL_BROWSER,
+        direction="outbound" if outbound else "inbound",
+        farmer_id=farmer_id,
+        alert_kind=alert.get("kind") if outbound else None,
+    )
+
+    # Set when the farmer stops talking, cleared when Farmie starts. The gap
+    # between the two is the silence the farmer actually sits through, which is
+    # the only latency they can feel.
+    turn_ended_at: float | None = None
 
     @session.on("error")
     def _on_error(ev):
@@ -458,40 +482,72 @@ async def my_agent(ctx: JobContext):
         thinking one — so tell them plainly to try again.
         """
         logger.warning(f"pipeline error from {type(ev.source).__name__}: {ev.error}")
+        tally.note_pipeline_error()
         if session.current_speech is not None:
             return
         session.say(BUSY_MESSAGE, allow_interruptions=True)
 
-    if outbound:
+    @session.on("user_input_transcribed")
+    def _on_transcript(ev):
+        nonlocal heard_farmer, turn_ended_at
+        said = (ev.transcript or "").strip()
+        if not ev.is_final or not said:
+            return
+        heard_farmer = True
+        turn_ended_at = time.monotonic()
+        language = getattr(ev, "language", None)
+        # Only that the farmer spoke, and in which language. What they said
+        # stays in the room — the analytics table never sees a transcript.
+        tally.note_turn(language=str(language) if language else None)
+        if not outbound:
+            return
+        # Belt and braces on the promise made in the opening. The model is
+        # told to call stop_alert_calls, but a missed tool call must not
+        # cost a farmer the opt-out they just asked for out loud.
+        if alerts_lib.is_opt_out_request(said):
+            result = subscribers.opt_out(farmer_id, reason=said[:120])
+            if result.get("opted_out"):
+                tally.opted_out = True
+                logger.info(f"opt-out honoured from transcript: {farmer_id}")
 
-        @session.on("user_input_transcribed")
-        def _on_transcript(ev):
-            nonlocal heard_farmer
-            said = (ev.transcript or "").strip()
-            if not ev.is_final or not said:
-                return
-            heard_farmer = True
-            # Belt and braces on the promise made in the opening. The model is
-            # told to call stop_alert_calls, but a missed tool call must not
-            # cost a farmer the opt-out they just asked for out loud.
-            if alerts_lib.is_opt_out_request(said):
-                result = subscribers.opt_out(farmer_id, reason=said[:120])
-                if result.get("opted_out"):
-                    logger.info(f"opt-out honoured from transcript: {farmer_id}")
+    @session.on("agent_state_changed")
+    def _on_agent_state(ev):
+        nonlocal turn_ended_at
+        if ev.new_state != "speaking" or turn_ended_at is None:
+            return
+        tally.note_response_ms((time.monotonic() - turn_ended_at) * 1000)
+        turn_ended_at = None
 
-        async def _record_outcome():
-            """Write the verdict once the call is over, so retries know."""
-            if not answered:
-                # The phone never picked up — the job was dispatched, waited,
-                # and timed out. The dialler saw the SIP status and has already
-                # recorded it; writing here too would double-count the attempt
-                # and invent a verdict for a call that never happened.
-                logger.info(
-                    "call was never answered; leaving the outcome to the dialler"
-                )
-                return
+    @session.on("function_tools_executed")
+    def _on_tools_executed(ev):
+        """Which tools ran, and whether they had anything to give.
+
+        This is the whole success test: a call succeeded when at least one of
+        these came back with real data. Only the tool name and that verdict are
+        kept — never the arguments, which carry the farmer's own words.
+        """
+        for call, output in ev.zipped():
+            tally.note_tool(
+                call.name,
+                output=(output.output if output else ""),
+                is_error=bool(output and output.is_error),
+            )
+
+    async def _record_outcome():
+        """Write the verdict once the call is over, so retries know."""
+        if not answered:
+            # The phone never picked up — the job was dispatched, waited,
+            # and timed out. The dialler saw the SIP status and has already
+            # recorded it; writing here too would double-count the attempt
+            # and invent a verdict for a call that never happened.
+            logger.info("call was never answered; leaving the outcome to the dialler")
+            return
+
+        duration = time.monotonic() - started_at
+
+        if outbound:
             outcome = callpolicy.classify_connected_call(
-                duration_seconds=time.monotonic() - started_at,
+                duration_seconds=duration,
                 farmer_spoke=heard_farmer,
             )
             logger.info(f"call ended: {outcome} (farmer spoke: {heard_farmer})")
@@ -503,12 +559,25 @@ async def my_agent(ctx: JobContext):
                     outcome=outcome,
                     attempted_at=now_ist().isoformat(timespec="seconds"),
                     room=ctx.room.name,
-                    duration_seconds=round(time.monotonic() - started_at, 1),
+                    duration_seconds=round(duration, 1),
                     detail={"spoke": heard_farmer},
                 )
             )
 
-        ctx.add_shutdown_callback(_record_outcome)
+        tally.answered = True
+        record = tally.finish(duration_seconds=duration)
+        try:
+            analytics.record_call(record)
+        except Exception as err:  # pragma: no cover - never break a shutdown
+            logger.warning(f"could not record call analytics: {err}")
+            return
+        logger.info(
+            f"call {record.outcome}"
+            f"{'' if record.outcome == analytics.SUCCESS else f' ({record.failure_type})'}"
+            f" after {record.duration_seconds}s, topics={record.topics}"
+        )
+
+    ctx.add_shutdown_callback(_record_outcome)
 
     agent = (
         OutboundFarmie(farmer_id=farmer_id, alert=alert)

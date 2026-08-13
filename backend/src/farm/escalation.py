@@ -207,7 +207,9 @@ def create_escalation(
         }
 
     clean_summary = sanitize_summary(summary)
-    clean_agent_checked = sanitize_summary(agent_checked or "Checked crop dataset and diagnostic tools.")
+    clean_agent_checked = sanitize_summary(
+        agent_checked or "Checked crop dataset and diagnostic tools."
+    )
     valid_urgencies = {"low", "medium", "high", "emergency"}
     clean_urgency = urgency.lower() if urgency.lower() in valid_urgencies else "medium"
 

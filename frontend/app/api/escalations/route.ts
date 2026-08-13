@@ -1,23 +1,11 @@
 import { NextResponse } from 'next/server';
 import fs from 'fs';
-import path from 'path';
+import { resolveFarmLogFile } from '@/lib/farm-log';
 
 export const revalidate = 0;
 
 function getEscalationsFilePath(): string {
-  if (process.env.FARMIE_LOG_DIR) {
-    return path.join(process.env.FARMIE_LOG_DIR, 'escalations.json');
-  }
-  // Try relative to workspace root / backend
-  const backendPath = path.join(process.cwd(), '..', 'backend', 'farm_log', 'escalations.json');
-  if (fs.existsSync(backendPath)) {
-    return backendPath;
-  }
-  const rootPath = path.join(process.cwd(), 'farm_log', 'escalations.json');
-  if (fs.existsSync(rootPath)) {
-    return rootPath;
-  }
-  return backendPath;
+  return resolveFarmLogFile('escalations.json');
 }
 
 export async function GET() {
@@ -31,7 +19,10 @@ export async function GET() {
     return NextResponse.json({ escalations });
   } catch (error) {
     console.error('Failed to read escalations:', error);
-    return NextResponse.json({ escalations: [], error: 'Failed to read escalations' }, { status: 500 });
+    return NextResponse.json(
+      { escalations: [], error: 'Failed to read escalations' },
+      { status: 500 }
+    );
   }
 }
 

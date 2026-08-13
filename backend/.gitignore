@@ -34,3 +34,8 @@ KMS
 
 # Farmie farmer diary (local data)
 farm_log/
+
+# SQLite write-ahead log. Transient siblings of farm_data/farmie.db — they exist
+# only while something has the database open.
+*.db-wal
+*.db-shm

@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 
 interface Escalation {
@@ -62,7 +62,10 @@ export default function EscalationsPage() {
 
   const openCount = escalations.filter((x) => x.status === 'open').length;
   const urgentCount = escalations.filter(
-    (x) => x.urgency === 'emergency' || x.urgency === 'high' || x.reason_type.toLowerCase().includes('fraud')
+    (x) =>
+      x.urgency === 'emergency' ||
+      x.urgency === 'high' ||
+      x.reason_type.toLowerCase().includes('fraud')
   ).length;
   const resolvedCount = escalations.filter((x) => x.status === 'resolved').length;
 
@@ -70,7 +73,11 @@ export default function EscalationsPage() {
     if (filter === 'all') return true;
     if (filter === 'open') return item.status === 'open';
     if (filter === 'urgent')
-      return item.urgency === 'emergency' || item.urgency === 'high' || item.reason_type.toLowerCase().includes('fraud');
+      return (
+        item.urgency === 'emergency' ||
+        item.urgency === 'high' ||
+        item.reason_type.toLowerCase().includes('fraud')
+      );
     if (filter === 'resolved') return item.status === 'resolved';
     return true;
   });
@@ -93,42 +100,48 @@ export default function EscalationsPage() {
   };
 
   return (
-    <div className="min-h-screen bg-[#070a0f] text-slate-100 p-4 md:p-8 pt-16 md:pt-20 font-sans selection:bg-emerald-500 selection:text-slate-950">
-      <div className="max-w-7xl mx-auto space-y-6">
+    <div className="min-h-screen bg-[#070a0f] p-4 pt-16 font-sans text-slate-100 selection:bg-emerald-500 selection:text-slate-950 md:p-8 md:pt-20">
+      <div className="mx-auto max-w-7xl space-y-6">
         {/* Top Title Bar */}
         <div className="flex items-center justify-between border-b border-slate-800/80 pb-4">
           <div className="flex items-center gap-3">
             <Link
               href="/"
-              className="text-xs font-semibold text-slate-300 hover:text-emerald-400 flex items-center gap-1 bg-slate-900 border border-slate-800 px-3 py-1.5 rounded-lg transition-colors"
+              className="flex items-center gap-1 rounded-lg border border-slate-800 bg-slate-900 px-3 py-1.5 text-xs font-semibold text-slate-300 transition-colors hover:text-emerald-400"
             >
               ← Back to App
             </Link>
-            <h1 className="text-xl font-bold tracking-tight text-white flex items-center gap-2">
+            <h1 className="flex items-center gap-2 text-xl font-bold tracking-tight text-white">
               <span>👨‍🌾</span> Human Help & Escalation Dashboard
             </h1>
           </div>
+          <Link
+            href="/analytics"
+            className="flex items-center gap-1 rounded-lg border border-slate-800 bg-slate-900 px-3 py-1.5 text-xs font-semibold text-slate-300 transition-colors hover:text-emerald-400"
+          >
+            📊 Call Analytics →
+          </Link>
         </div>
 
         {/* 4 Top Metric Cards (Exact Match to Screenshot) */}
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-          <div className="p-5 rounded-2xl bg-[#0d131d] border border-slate-800/90 shadow-lg">
+        <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
+          <div className="rounded-2xl border border-slate-800/90 bg-[#0d131d] p-5 shadow-lg">
             <div className="text-xs font-semibold text-slate-400">Total Requests</div>
-            <div className="text-3xl font-black text-white mt-2">{escalations.length}</div>
+            <div className="mt-2 text-3xl font-black text-white">{escalations.length}</div>
           </div>
-          <div className="p-5 rounded-2xl bg-[#171415] border border-amber-900/40 shadow-lg">
+          <div className="rounded-2xl border border-amber-900/40 bg-[#171415] p-5 shadow-lg">
             <div className="text-xs font-semibold text-amber-400">Open Requests</div>
-            <div className="text-3xl font-black text-amber-400 mt-2">{openCount}</div>
+            <div className="mt-2 text-3xl font-black text-amber-400">{openCount}</div>
           </div>
-          <div className="p-5 rounded-2xl bg-[#1c1014] border border-red-900/50 shadow-lg">
-            <div className="text-xs font-semibold text-red-400 flex items-center gap-1">
+          <div className="rounded-2xl border border-red-900/50 bg-[#1c1014] p-5 shadow-lg">
+            <div className="flex items-center gap-1 text-xs font-semibold text-red-400">
               <span>⚠</span> High Urgency / Fraud
             </div>
-            <div className="text-3xl font-black text-red-400 mt-2">{urgentCount}</div>
+            <div className="mt-2 text-3xl font-black text-red-400">{urgentCount}</div>
           </div>
-          <div className="p-5 rounded-2xl bg-[#0c1815] border border-emerald-900/40 shadow-lg">
+          <div className="rounded-2xl border border-emerald-900/40 bg-[#0c1815] p-5 shadow-lg">
             <div className="text-xs font-semibold text-emerald-400">Resolved Tickets</div>
-            <div className="text-3xl font-black text-emerald-400 mt-2">{resolvedCount}</div>
+            <div className="mt-2 text-3xl font-black text-emerald-400">{resolvedCount}</div>
           </div>
         </div>
 
@@ -136,40 +149,40 @@ export default function EscalationsPage() {
         <div className="flex items-center gap-2.5 pt-2">
           <button
             onClick={() => setFilter('all')}
-            className={`px-4 py-1.5 rounded-full text-xs font-bold transition-all ${
+            className={`rounded-full px-4 py-1.5 text-xs font-bold transition-all ${
               filter === 'all'
                 ? 'bg-emerald-500 text-slate-950 shadow-md shadow-emerald-500/20'
-                : 'bg-[#101723] text-slate-400 hover:text-slate-200 border border-slate-800'
+                : 'border border-slate-800 bg-[#101723] text-slate-400 hover:text-slate-200'
             }`}
           >
             All Requests
           </button>
           <button
             onClick={() => setFilter('open')}
-            className={`px-4 py-1.5 rounded-full text-xs font-semibold transition-all ${
+            className={`rounded-full px-4 py-1.5 text-xs font-semibold transition-all ${
               filter === 'open'
-                ? 'bg-emerald-500 text-slate-950 font-bold'
-                : 'bg-[#101723] text-slate-400 hover:text-slate-200 border border-slate-800'
+                ? 'bg-emerald-500 font-bold text-slate-950'
+                : 'border border-slate-800 bg-[#101723] text-slate-400 hover:text-slate-200'
             }`}
           >
             Open ({openCount})
           </button>
           <button
             onClick={() => setFilter('urgent')}
-            className={`px-4 py-1.5 rounded-full text-xs font-semibold transition-all ${
+            className={`rounded-full px-4 py-1.5 text-xs font-semibold transition-all ${
               filter === 'urgent'
-                ? 'bg-emerald-500 text-slate-950 font-bold'
-                : 'bg-[#101723] text-slate-400 hover:text-slate-200 border border-slate-800'
+                ? 'bg-emerald-500 font-bold text-slate-950'
+                : 'border border-slate-800 bg-[#101723] text-slate-400 hover:text-slate-200'
             }`}
           >
             Fraud & High Urgency ({urgentCount})
           </button>
           <button
             onClick={() => setFilter('resolved')}
-            className={`px-4 py-1.5 rounded-full text-xs font-semibold transition-all ${
+            className={`rounded-full px-4 py-1.5 text-xs font-semibold transition-all ${
               filter === 'resolved'
-                ? 'bg-emerald-500 text-slate-950 font-bold'
-                : 'bg-[#101723] text-slate-400 hover:text-slate-200 border border-slate-800'
+                ? 'bg-emerald-500 font-bold text-slate-950'
+                : 'border border-slate-800 bg-[#101723] text-slate-400 hover:text-slate-200'
             }`}
           >
             Resolved ({resolvedCount})
@@ -178,15 +191,16 @@ export default function EscalationsPage() {
 
         {/* Escalation Cards List */}
         {loading ? (
-          <div className="text-center py-20 text-slate-500 text-sm">
+          <div className="py-20 text-center text-sm text-slate-500">
             Loading escalation records...
           </div>
         ) : filtered.length === 0 ? (
-          <div className="text-center py-20 bg-[#0d131d] rounded-2xl border border-slate-800">
-            <div className="text-4xl mb-3">✅</div>
+          <div className="rounded-2xl border border-slate-800 bg-[#0d131d] py-20 text-center">
+            <div className="mb-3 text-4xl">✅</div>
             <h3 className="text-base font-bold text-slate-300">No Escalation Requests Found</h3>
-            <p className="text-xs text-slate-500 max-w-sm mx-auto mt-1">
-              When a farmer requests human assistance during a call, tickets will appear here automatically.
+            <p className="mx-auto mt-1 max-w-sm text-xs text-slate-500">
+              When a farmer requests human assistance during a call, tickets will appear here
+              automatically.
             </p>
           </div>
         ) : (
@@ -201,21 +215,19 @@ export default function EscalationsPage() {
               return (
                 <div
                   key={item.reference_id}
-                  className={`bg-[#0b1018] border rounded-2xl p-5 shadow-2xl transition-all space-y-4 ${
-                    isUrgentOrFraud
-                      ? 'border-red-900/50 shadow-red-950/20'
-                      : 'border-slate-800/90'
+                  className={`space-y-4 rounded-2xl border bg-[#0b1018] p-5 shadow-2xl transition-all ${
+                    isUrgentOrFraud ? 'border-red-900/50 shadow-red-950/20' : 'border-slate-800/90'
                   }`}
                 >
                   {/* Card Header */}
                   <div className="flex items-center justify-between gap-3">
                     <div className="flex items-center gap-3">
-                      <span className="font-mono text-xs font-bold text-slate-400 bg-slate-900 px-2.5 py-1 rounded border border-slate-800">
+                      <span className="rounded border border-slate-800 bg-slate-900 px-2.5 py-1 font-mono text-xs font-bold text-slate-400">
                         #{item.reference_id}
                       </span>
                       <div className="flex items-center gap-2">
-                        <span className="text-emerald-400 text-sm">👤</span>
-                        <span className="font-bold text-white text-sm tracking-tight">
+                        <span className="text-sm text-emerald-400">👤</span>
+                        <span className="text-sm font-bold tracking-tight text-white">
                           {item.farmer_id.includes('(')
                             ? item.farmer_id
                             : `${item.farmer_id} (${item.farmer_id.toLowerCase()})`}
@@ -224,15 +236,15 @@ export default function EscalationsPage() {
                     </div>
                     <div className="flex items-center gap-2">
                       {isUrgentOrFraud && (
-                        <span className="px-3 py-1 rounded-full text-[11px] font-extrabold bg-red-950/60 text-red-400 border border-red-800/60 flex items-center gap-1 uppercase tracking-wider">
+                        <span className="flex items-center gap-1 rounded-full border border-red-800/60 bg-red-950/60 px-3 py-1 text-[11px] font-extrabold tracking-wider text-red-400 uppercase">
                           <span>⚠</span> URGENT / FRAUD
                         </span>
                       )}
                       <span
-                        className={`px-3 py-1 rounded-full text-[11px] font-bold uppercase tracking-wider border ${
+                        className={`rounded-full border px-3 py-1 text-[11px] font-bold tracking-wider uppercase ${
                           isResolved
-                            ? 'bg-emerald-950/60 text-emerald-400 border-emerald-800/60'
-                            : 'bg-slate-900 text-slate-300 border-slate-700'
+                            ? 'border-emerald-800/60 bg-emerald-950/60 text-emerald-400'
+                            : 'border-slate-700 bg-slate-900 text-slate-300'
                         }`}
                       >
                         {item.status.toUpperCase()}
@@ -241,23 +253,23 @@ export default function EscalationsPage() {
                   </div>
 
                   {/* Two Sub-Boxes (What Happened + What Agent Checked) */}
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                     {/* Left Sub-box */}
-                    <div className="bg-[#0f1724] p-4 rounded-xl border border-slate-800/80 space-y-1.5">
-                      <div className="text-xs font-bold text-slate-300 flex items-center gap-1.5">
+                    <div className="space-y-1.5 rounded-xl border border-slate-800/80 bg-[#0f1724] p-4">
+                      <div className="flex items-center gap-1.5 text-xs font-bold text-slate-300">
                         <span>📌</span> What Happened (Issue Summary):
                       </div>
-                      <p className="text-xs text-slate-200 leading-relaxed font-normal">
+                      <p className="text-xs leading-relaxed font-normal text-slate-200">
                         {item.summary}
                       </p>
                     </div>
 
                     {/* Right Sub-box */}
-                    <div className="bg-[#0f1724] p-4 rounded-xl border border-slate-800/80 space-y-1.5">
-                      <div className="text-xs font-bold text-slate-300 flex items-center gap-1.5">
+                    <div className="space-y-1.5 rounded-xl border border-slate-800/80 bg-[#0f1724] p-4">
+                      <div className="flex items-center gap-1.5 text-xs font-bold text-slate-300">
                         <span>🔍</span> What Agent Checked:
                       </div>
-                      <p className="text-xs text-slate-200 leading-relaxed font-normal">
+                      <p className="text-xs leading-relaxed font-normal text-slate-200">
                         {item.agent_checked ||
                           'Checked general advisory guidelines and crop database before offering expert escalation.'}
                       </p>
@@ -265,7 +277,7 @@ export default function EscalationsPage() {
                   </div>
 
                   {/* Card Bottom Meta Bar + Action Button */}
-                  <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pt-2">
+                  <div className="flex flex-col justify-between gap-3 pt-2 md:flex-row md:items-center">
                     <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-400">
                       <div>
                         <span className="font-semibold text-slate-300">Category:</span>{' '}
@@ -296,7 +308,7 @@ export default function EscalationsPage() {
                         <button
                           disabled={updatingId === item.reference_id}
                           onClick={() => handleStatusChange(item.reference_id, 'resolved')}
-                          className="px-4 py-2 bg-emerald-500 hover:bg-emerald-400 active:scale-95 text-slate-950 font-black text-xs rounded-xl shadow-lg shadow-emerald-950/40 transition-all flex items-center gap-1.5 disabled:opacity-50"
+                          className="flex items-center gap-1.5 rounded-xl bg-emerald-500 px-4 py-2 text-xs font-black text-slate-950 shadow-lg shadow-emerald-950/40 transition-all hover:bg-emerald-400 active:scale-95 disabled:opacity-50"
                         >
                           <span>✔</span> Mark as Resolved
                         </button>
@@ -304,7 +316,7 @@ export default function EscalationsPage() {
                         <button
                           disabled={updatingId === item.reference_id}
                           onClick={() => handleStatusChange(item.reference_id, 'open')}
-                          className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-xs rounded-xl border border-slate-700 transition-all disabled:opacity-50"
+                          className="rounded-xl border border-slate-700 bg-slate-800 px-4 py-2 text-xs font-bold text-slate-200 transition-all hover:bg-slate-700 disabled:opacity-50"
                         >
                           Re-open Request
                         </button>
@@ -313,8 +325,8 @@ export default function EscalationsPage() {
                   </div>
 
                   {/* Privacy Guardrail Active Note Footer */}
-                  <div className="pt-2 border-t border-slate-800/60 flex items-center gap-1.5 text-[11px] text-slate-400">
-                    <span className="text-emerald-400 font-bold">🛡️ Privacy Guardrail Active:</span>
+                  <div className="flex items-center gap-1.5 border-t border-slate-800/60 pt-2 text-[11px] text-slate-400">
+                    <span className="font-bold text-emerald-400">🛡️ Privacy Guardrail Active:</span>
                     <span>Sensitive credentials (PIN, OTP, passwords) automatically scrubbed.</span>
                   </div>
                 </div>

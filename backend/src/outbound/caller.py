@@ -26,7 +26,7 @@ from google.protobuf.duration_pb2 import Duration
 from livekit import api
 from livekit.protocol import sip as sip_proto
 
-from farm import callpolicy, subscribers
+from farm import analytics, callpolicy, subscribers
 from farm.alerts import Alert
 from farm.logbook import now_ist
 
@@ -45,6 +45,19 @@ load_dotenv(".env.local")
 logger = logging.getLogger("outbound")
 
 _STATUS_IN_MESSAGE = re.compile(r"\b([45]\d{2}|6\d{2})\b")
+
+# Retry outcomes carry more detail than a dashboard needs. A busy line and a
+# phone left in the house are the same story to whoever is reading the numbers:
+# nobody picked up. A decline is the one worth keeping separate — that is a
+# farmer saying no, not a call that failed.
+_ANALYTICS_FAILURE = {
+    callpolicy.BUSY: analytics.FAIL_NO_ANSWER,
+    callpolicy.NO_ANSWER: analytics.FAIL_NO_ANSWER,
+    callpolicy.VOICEMAIL: analytics.FAIL_NO_SPEECH,
+    callpolicy.HANGUP_IMMEDIATE: analytics.FAIL_HANGUP_EARLY,
+    callpolicy.DECLINED: analytics.FAIL_USER_DECLINED,
+    callpolicy.FAILED: analytics.FAIL_API_ERROR,
+}
 
 
 @dataclass
@@ -239,6 +252,21 @@ async def place_call(
                 detail={"sip_status_text": result.sip_status_text[:300]},
             )
         )
+        # A call that never became a conversation still happened, and a
+        # dashboard that only counts the ones that connected flatters itself.
+        # Keyed on the room, so if the agent does end up with a verdict for
+        # this call it replaces this row rather than adding a second one.
+        try:
+            analytics.record_dial_failure(
+                call_id=room,
+                farmer_id=alert.farmer_id,
+                failure_type=_ANALYTICS_FAILURE.get(
+                    result.outcome, analytics.FAIL_API_ERROR
+                ),
+                alert_kind=alert.kind,
+            )
+        except Exception as err:  # pragma: no cover - analytics never blocks a call
+            logger.warning(f"could not record dial analytics: {err}")
     return result
 
 
