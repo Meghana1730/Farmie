@@ -35,6 +35,12 @@ KMS
 # Farmie farmer diary (local data)
 farm_log/
 
+# Caller memory. Real people's names, districts and crops — never committed.
+# This rule arrived on day-4 and had to be carried forward by hand, because
+# day-5 branched before it existed and the database rode along for three days.
+farm_data/
+*.db
+
 # SQLite write-ahead log. Transient siblings of farm_data/farmie.db — they exist
 # only while something has the database open.
 *.db-wal
