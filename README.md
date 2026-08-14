@@ -19,7 +19,33 @@ Built on [Murf Falcon](https://murf.ai/api/docs/text-to-speech/streaming) TTS an
 | "पीएम किसान की किस्त नहीं आई"                | Scheme details, eligibility, and the usual reasons an instalment stalls |
 | "आज मैंने गेहूं में सिंचाई कर दी"            | Writes it to the farm diary, and uses it in later irrigation advice     |
 
-Nine tools, in four areas: **field advisory** (weather, spraying, irrigation, diagnosis, fertiliser, sowing calendar), **mandi prices**, **government schemes**, and a **spoken farm diary**.
+Nine tools, in four areas: **field advisory** (weather, spraying, irrigation, fertiliser, sowing calendar), **mandi prices**, **government schemes**, and a **spoken farm diary**.
+
+### A sick plant gets a specialist
+
+Farmie cannot diagnose a crop. That is deliberate, and it is enforced by the
+tool list rather than by the prompt — there is no diagnosis tool on the
+generalist to call. The moment a farmer describes spots, wilting, holes or
+insects, the call is handed to the **crop doctor**, a second agent with one job
+and five tools.
+
+The handover carries the conversation with it, so the specialist opens knowing
+the crop and the symptoms; the farmer never explains twice. It introduces
+itself, works, and hands the call back the moment the subject changes.
+
+What the specialist does that a lookup would not:
+
+| | |
+| ---------------------------- | ------------------------------------------------------------------- |
+| One keyword is a coincidence | On a weak match it withholds the chemical entirely and asks instead   |
+| It asks the *right* question | The symptom that separates the leading guess from the runner-up — हल्दी for rust, गर्दन काली for blast |
+| It knows when to stop        | Two rounds without a solid match and it offers a human, not a third question |
+| It never leaves you mid-spray | After naming a chemical it checks whether the next three days are dry |
+
+The organic remedy is never withheld — neem cannot poison anyone, so caution
+costs the farmer nothing. The chemical is another matter, and handing someone a
+pesticide and a dose off a one-word coincidence is the worst thing this project
+could do.
 
 ### It also calls you
 
@@ -76,6 +102,8 @@ flowchart LR
     B -->|Hindi text| C[Groq<br/>gpt-oss-120b]
     C -->|tool call| T[Farm tools<br/>weather · crops · mandi<br/>schemes · diary]
     T -->|real data| C
+    C -->|sick plant| S[फसल डॉक्टर<br/>crop specialist]
+    S -->|back when done| C
     C -->|Hindi reply| D[Murf Falcon<br/>hi-IN-khyati]
     D -->|audio| E[LiveKit]
     E -->|stream| F[🔊 किसान सुनता है]
@@ -84,6 +112,7 @@ flowchart LR
     style B fill:#185FA5,stroke:#85B7EB,color:#fff
     style C fill:#534AB7,stroke:#AFA9EC,color:#fff
     style T fill:#0F6E56,stroke:#5DCAA5,color:#fff
+    style S fill:#7A5B12,stroke:#D9B45B,color:#fff
     style D fill:#0F6E56,stroke:#5DCAA5,color:#fff
     style E fill:#D85A30,stroke:#F0997B,color:#fff
     style F fill:#444441,stroke:#888780,color:#fff

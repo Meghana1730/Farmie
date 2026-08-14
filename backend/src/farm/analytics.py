@@ -98,6 +98,10 @@ TOPICS = {
     "get_weather_and_spray_advice": "weather",
     "get_irrigation_advice": "irrigation",
     "diagnose_crop_problem": "diagnosis",
+    "identify_crop_problem": "diagnosis",
+    "check_spray_window": "weather",
+    "connect_to_crop_doctor": "handoff",
+    "return_to_farmie": "handoff",
     "get_fertilizer_plan": "fertiliser",
     "get_crop_calendar": "crop calendar",
     "get_mandi_price": "mandi price",
@@ -113,7 +117,14 @@ DELIVERED = "delivered"  # real data reached the farmer
 EMPTY = "empty"  # the tool ran and had nothing to give
 DECLINED = "declined"  # the farmer said no to what the tool would have done
 ERROR = "error"  # the tool raised
-CONTROL = "control"  # housekeeping, not an answer (opt-out)
+CONTROL = "control"  # housekeeping, not an answer (opt-out, handoff)
+
+# Tools that move the call around rather than answer anything. Passing a farmer
+# to the specialist is not advice, and a call that only ever managed to do that
+# has not succeeded — so these are never allowed to satisfy the success test.
+HOUSEKEEPING_TOOLS = frozenset(
+    {"stop_alert_calls", "connect_to_crop_doctor", "return_to_farmie"}
+)
 
 # `str(dict)` is what LiveKit puts in a tool's output, so the flags below come
 # back as Python reprs (`'found': False`) rather than JSON (`"found": false`).
@@ -138,7 +149,7 @@ def tool_outcome(name: str, output: str, is_error: bool = False) -> str:
     """
     if is_error:
         return ERROR
-    if name == "stop_alert_calls":
+    if name in HOUSEKEEPING_TOOLS:
         return CONTROL
     if name == "request_human_help":
         if _flag(output, "success") is False:

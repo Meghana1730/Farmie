@@ -97,8 +97,13 @@ async def test_answers_an_english_question_in_hindi() -> None:
 
 
 @pytest.mark.asyncio
-async def test_uses_the_diagnosis_tool_instead_of_guessing() -> None:
-    """Symptoms must go through the reference data, not the model's memory."""
+async def test_a_sick_plant_goes_to_the_specialist() -> None:
+    """Farmie has no diagnosis tool since Day 9. Symptoms are handed over.
+
+    Guessing at a disease and handing over are both "not answering from the
+    reference data" — the difference is that one of them reaches a specialist
+    that will refuse to name a chemical off a coincidence.
+    """
     async with _llm() as judge, AgentSession(llm=judge) as session:
         await session.start(_agent())
 
@@ -106,7 +111,7 @@ async def test_uses_the_diagnosis_tool_instead_of_guessing() -> None:
             user_input="मेरे गेहूं के पत्तों पर पीली धारियां और पीला पाउडर दिख रहा है"
         )
 
-        result.expect.contains_function_call(name="diagnose_crop_problem")
+        result.expect.contains_function_call(name="connect_to_crop_doctor")
 
 
 @pytest.mark.asyncio

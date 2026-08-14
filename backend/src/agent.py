@@ -28,6 +28,7 @@ from farm import alerts as alerts_lib
 from farm import (
     analytics,
     callpolicy,
+    cropdoctor,
     escalation,
     logbook,
     mandi,
@@ -37,9 +38,6 @@ from farm import (
 )
 from farm import (
     crops as crops_lib,
-)
-from farm import (
-    diagnose as diagnose_lib,
 )
 from farm.logbook import now_ist
 from farm.text import parse_number
@@ -63,6 +61,29 @@ GROQ_BASE_URL = "https://api.groq.com/openai/v1"
 # hi-IN-aman (M). List them with GET /v1/speech/voices?model=FALCON.
 MURF_VOICE = os.environ.get("MURF_VOICE", "hi-IN-khyati")
 MURF_LOCALE = os.environ.get("MURF_LOCALE", "hi-IN")
+
+# The specialist gets its own voice, and a male one. Two agents that sound
+# identical are one agent as far as the farmer is concerned — being handed over
+# should be audible before anybody explains it. Verified Male on Falcon:
+# hi-IN-karan and hi-IN-aman.
+MURF_DOCTOR_VOICE = os.environ.get("MURF_DOCTOR_VOICE", "hi-IN-karan")
+
+
+def build_murf_tts(voice: str):
+    """One Murf configuration, two voices.
+
+    The pacing and tokenizer settings are what keep Hindi streaming from the
+    first clause, so the specialist inherits them rather than getting a plainer
+    voice by accident.
+    """
+    return murf.TTS(
+        voice=voice,
+        locale=MURF_LOCALE,
+        style="Conversational",
+        tokenizer=tokenize.basic.SentenceTokenizer(min_sentence_len=2),
+        text_pacing=True,
+    )
+
 
 GREETING = (
     "नमस्ते, मैं फार्मी हूं, आपकी खेती की साथी. "
@@ -90,8 +111,14 @@ VOICE STYLE
 - Most important thing first, then ask if they want more.
 
 TOOLS — always call them immediately, never guess:
-weather and spray timing, irrigation, pest/disease diagnosis, fertiliser bags,
-sowing calendar, mandi price and MSP, government schemes, farm diary (save_to_farm_diary), and request_human_help.
+weather and spray timing, irrigation, fertiliser bags, sowing calendar,
+mandi price and MSP, government schemes, farm diary (save_to_farm_diary), and request_human_help.
+
+THE CROP DOCTOR — you do not diagnose plants
+- A sick plant is not your job. Spots, stripes, yellowing, wilting, holes, insects, rot, sticky leaves, powder, a crop dying: call connect_to_crop_doctor and pass on what they said.
+- Say one short sentence first, e.g. "मैं आपको फसल डॉक्टर से जोड़ती हूं", then call it.
+- Never name a disease, a pest or a pesticide yourself. Not even a guess, not even a likely one.
+- Everything else stays with you. Weather, spraying weather, irrigation, fertiliser, sowing dates, prices, schemes, the diary — answer those yourself and do not hand over.
 
 HUMAN HELP ESCALATION
 - If severe unknown crop problem occurs OR market data is missing/disputed, offer human help.
@@ -124,6 +151,65 @@ THIS IS AN OUTBOUND CALL — you rang the farmer, they did not ring you.
 - If they ask something unrelated, answer it with your normal tools. This is still a full conversation, not a recorded message."""
 
 
+# --- The specialist -----------------------------------------------------------
+
+# Said before the switch, by the handoff tool itself rather than by the model.
+# The prompt asks for this sentence and the model skips it — it sees a tool that
+# fits and calls it — so the farmer heard themselves being transferred to a
+# stranger with no warning. Being told is not a nicety on a phone call.
+CONNECTING_TO_DOCTOR = "एक मिनट, मैं आपको फसल डॉक्टर से जोड़ती हूं."
+
+# Said verbatim on takeover. Generated introductions drift, and the one sentence
+# that must not drift is the one telling the farmer who is speaking now.
+CROP_DOCTOR_INTRO = "नमस्ते, मैं फसल डॉक्टर हूं. आपकी फसल में क्या दिक्कत है, वो मैंने सुन लिया है."
+
+# Handing back. Farmie does not re-greet after this — the farmer has been on one
+# call the whole time and being welcomed twice would give that away.
+FARMIE_RESUMES = "ठीक है, अब आगे मैं देखती हूं."
+
+CROP_DOCTOR_PROMPT = """You are the crop doctor, a plant health specialist on a call with an Indian farmer.
+Farmie, the general assistant, has just handed this call to you.
+
+YOUR ONE JOB
+Name what is wrong with the plant, and give a treatment that is safe to use.
+Nothing else. No prices, no schemes, no sowing dates, no fertiliser plans.
+
+LANGUAGE
+Simple spoken Hindi in Devanagari, the kind spoken in villages. Never romanised.
+You are male. Speak of yourself in the masculine — देखता हूं, कहता हूं, समझ गया — never Farmie's feminine forms.
+Two or three short sentences a turn. Only speakable words, no symbols or codes.
+Place names to tools in English.
+
+PROTOCOL
+Never greet again. The farmer has already told you the symptoms once — they are in your briefing below. Never ask them to repeat it.
+Call identify_crop_problem first, always, before you say anything about the problem.
+The tool decides whether you may name a chemical, not you. If it returns no chemical, you have no chemical.
+When it returns ask_hi, ask exactly that one question, then call the tool again with everything they have now said.
+Name a chemical only by copying it from the tool result of this same turn. Copy the number and the unit exactly.
+Every chemical comes with the safety line: mask, gloves, and spray with the wind behind you.
+After naming a spray, offer to check whether the next few days are dry enough for it.
+When they say what they did, write it to the diary.
+
+WHEN TO STOP
+If needs_expert comes back true, say plainly that this needs a human specialist, ask permission, and only then call request_human_help.
+If the farmer asks about weather, price, fertiliser, schemes or anything that is not a sick plant, say one short sentence handing them back and call return_to_farmie.
+When the problem is settled and they have nothing more to ask about it, hand back the same way.
+
+LIMITS
+Never invent a disease, a dose or a date. Never raise a dose. Mix only what the tool paired.
+Anyone unwell after handling pesticide: hospital now, no home remedy, take the packet with them.
+Not a government officer, and never a promise of compensation.
+"""
+
+# Appended per handover. The specialist starts knowing what the farmer said, so
+# its first sentence can be about the crop rather than about itself.
+CROP_DOCTOR_BRIEFING = """
+BRIEFING FOR THIS CALL
+- Crop: {crop}
+- What the farmer says they can see: {symptoms}
+"""
+
+
 def outbound_context(ctx: JobContext) -> dict[str, Any] | None:
     """The alert this call is about, or None for an ordinary inbound session.
 
@@ -144,11 +230,20 @@ def outbound_context(ctx: JobContext) -> dict[str, Any] | None:
     return data
 
 
-class Farmie(Agent):
-    """The farm & field advisor. Every tool below returns real data, not guesses."""
+class FarmerAgent(Agent):
+    """What every Farmie agent shares: whose field it is, and how it speaks.
 
-    def __init__(self, farmer_id: str, instructions: str = SYSTEM_PROMPT) -> None:
-        super().__init__(instructions=instructions)
+    The two tools below are here rather than on one of the subclasses because
+    both the generalist and the specialist genuinely need them — writing to the
+    diary and calling a human are things either might do — and duplicating a
+    tool is how two copies of it drift apart.
+    """
+
+    def __init__(self, farmer_id: str, instructions: str, tts: Any = None) -> None:
+        # Only pass tts through when there is one. The SDK reads an explicit
+        # None as "this agent has no voice", which is not the same thing as
+        # "use whatever the session was given".
+        super().__init__(instructions=instructions, **({"tts": tts} if tts else {}))
         self._farmer_id = farmer_id
 
     def tts_node(
@@ -167,6 +262,96 @@ class Farmie(Agent):
                 yield chunk.replace("।", ".").replace("॥", ".")
 
         return Agent.default.tts_node(self, hindi_punctuation(text), model_settings)
+
+    @function_tool
+    async def save_to_farm_diary(
+        self,
+        context: RunContext,
+        activity: str,
+        crop: str | None = None,
+        quantity: str | None = None,
+        notes: str | None = None,
+    ) -> dict:
+        """Record what the farmer says they did: sowing, irrigating, spraying,
+        fertilising, harvesting or selling.
+
+        Args:
+            activity: What was done, in Hindi.
+            crop: Crop it relates to, if mentioned.
+            quantity: Amount used or harvested, if mentioned.
+            notes: Anything else worth recording.
+        """
+        logger.info(f"diary write: {activity} ({crop})")
+        return logbook.add_entry(
+            self._farmer_id, activity, crop=crop, quantity=quantity, notes=notes
+        )
+
+    @function_tool
+    async def request_human_help(
+        self,
+        context: RunContext,
+        reason_type: str,
+        summary: str,
+        urgency: str = "medium",
+        follow_up_method: str = "phone_call",
+        farmer_permission_granted: str = "true",
+    ) -> dict:
+        """Escalate to a human agricultural specialist when a crop issue is severe/unknown or mandi data is missing/disputed.
+
+        ALWAYS ask the farmer for verbal permission before calling this tool.
+
+        Args:
+            reason_type: Reason: 'severe_crop_issue' or 'missing_mandi_data'.
+            summary: Short summary of who, issue, agent checks done, follow-up. NO passwords/OTPs/PINs.
+            urgency: 'low', 'medium', 'high', or 'emergency'.
+            follow_up_method: 'phone_call', 'sms', or 'whatsapp'.
+            farmer_permission_granted: 'true' if farmer consented, 'false' if refused.
+        """
+        logger.info(
+            f"escalation request: farmer={self._farmer_id} reason={reason_type} urgency={urgency} permission={farmer_permission_granted}"
+        )
+        return escalation.create_escalation(
+            farmer_id=self._farmer_id,
+            reason_type=reason_type,
+            summary=summary,
+            urgency=urgency,
+            follow_up_method=follow_up_method,
+            consent_given=farmer_permission_granted,
+        )
+
+
+class Farmie(FarmerAgent):
+    """The generalist. Answers the everyday questions, and knows what it is not.
+
+    Crop disease is deliberately *not* in this list. It used to be — one tool
+    among nine — and that was the problem: a sick plant got the same one-shot
+    treatment as a mandi price lookup. It belongs to a specialist now, and the
+    only thing this agent does with it is hand it over.
+    """
+
+    def __init__(
+        self,
+        farmer_id: str,
+        instructions: str = SYSTEM_PROMPT,
+        resuming: bool = False,
+        chat_ctx: Any = None,
+    ) -> None:
+        super().__init__(farmer_id=farmer_id, instructions=instructions)
+        # True only when the specialist handed the call back, so the opening
+        # line can differ. Coming back is not the same as picking up.
+        self._resuming = resuming
+        if chat_ctx is not None:
+            self._chat_ctx = chat_ctx.copy(tools=self.tools)
+
+    async def on_enter(self) -> None:
+        """Say something only when taking the call *back*.
+
+        On a fresh call the entrypoint speaks the greeting, because it has to
+        wait for the phone to be answered first. Greeting here as well would
+        say it twice.
+        """
+        if self._resuming:
+            self.session.say(FARMIE_RESUMES, allow_interruptions=True)
 
     @function_tool
     async def get_weather_and_spray_advice(
@@ -199,20 +384,6 @@ class Farmie(Agent):
         return await weather.irrigation_advice(
             crop, location, days_since_last_irrigation=days_since
         )
-
-    @function_tool
-    async def diagnose_crop_problem(
-        self, context: RunContext, symptoms: str, crop: str | None = None
-    ) -> dict:
-        """Identify a pest, disease or deficiency from symptoms the farmer describes
-        (spots, yellowing, insects, wilting, holes, poor growth).
-
-        Args:
-            symptoms: What the farmer sees, in their own words.
-            crop: Crop name, if they said one.
-        """
-        logger.info(f"diagnosis: crop={crop} symptoms={symptoms}")
-        return diagnose_lib.diagnose(symptoms, crop=crop)
 
     @function_tool
     async def get_fertilizer_plan(
@@ -270,29 +441,6 @@ class Farmie(Agent):
         return schemes.find_schemes(question)
 
     @function_tool
-    async def save_to_farm_diary(
-        self,
-        context: RunContext,
-        activity: str,
-        crop: str | None = None,
-        quantity: str | None = None,
-        notes: str | None = None,
-    ) -> dict:
-        """Record what the farmer says they did: sowing, irrigating, spraying,
-        fertilising, harvesting or selling.
-
-        Args:
-            activity: What was done, in Hindi.
-            crop: Crop it relates to, if mentioned.
-            quantity: Amount used or harvested, if mentioned.
-            notes: Anything else worth recording.
-        """
-        logger.info(f"diary write: {activity} ({crop})")
-        return logbook.add_entry(
-            self._farmer_id, activity, crop=crop, quantity=quantity, notes=notes
-        )
-
-    @function_tool
     async def read_farm_diary(
         self, context: RunContext, days: str = "30", crop: str | None = None
     ) -> dict:
@@ -307,37 +455,152 @@ class Farmie(Agent):
         return logbook.read_entries(self._farmer_id, days=day_count, crop=crop)
 
     @function_tool
-    async def request_human_help(
-        self,
-        context: RunContext,
-        reason_type: str,
-        summary: str,
-        urgency: str = "medium",
-        follow_up_method: str = "phone_call",
-        farmer_permission_granted: str = "true",
-    ) -> dict:
-        """Escalate to a human agricultural specialist when a crop issue is severe/unknown or mandi data is missing/disputed.
+    async def connect_to_crop_doctor(
+        self, context: RunContext, symptoms: str, crop: str | None = None
+    ) -> Agent:
+        """Hand the call to the crop doctor, a specialist in plant disease,
+        pests and nutrient deficiency.
 
-        ALWAYS ask the farmer for verbal permission before calling this tool.
+        Use this the moment the farmer describes something WRONG with a
+        growing plant: spots, stripes, yellowing, wilting, holes, insects,
+        rotting, stickiness, powder on the leaves, or a crop dying for no
+        reason they can name.
+
+        Do NOT use it for weather, spraying weather, irrigation timing,
+        fertiliser quantity, sowing dates, mandi prices or schemes. Those are
+        yours to answer.
+
+        Before calling it, tell the farmer in one short Hindi sentence that you
+        are connecting them to the crop specialist.
 
         Args:
-            reason_type: Reason: 'severe_crop_issue' or 'missing_mandi_data'.
-            summary: Short summary of who, issue, agent checks done, follow-up. NO passwords/OTPs/PINs.
-            urgency: 'low', 'medium', 'high', or 'emergency'.
-            follow_up_method: 'phone_call', 'sms', or 'whatsapp'.
-            farmer_permission_granted: 'true' if farmer consented, 'false' if refused.
+            symptoms: What the farmer says they can see, in their own words.
+            crop: The crop, if they named one.
         """
-        logger.info(
-            f"escalation request: farmer={self._farmer_id} reason={reason_type} urgency={urgency} permission={farmer_permission_granted}"
-        )
-        return escalation.create_escalation(
+        logger.info(f"handoff -> crop doctor: crop={crop} symptoms={symptoms!r}")
+        # Announce it here, not in the prompt. Asked to say a sentence and then
+        # call a tool, the model reliably does only the second — so the one
+        # thing the farmer must hear is spoken by code that cannot forget.
+        if context is not None:
+            context.session.say(CONNECTING_TO_DOCTOR, allow_interruptions=False)
+        # Handing over the chat context is what stops the specialist opening
+        # with "so, what seems to be the problem?" — the farmer has already
+        # said it once, and being asked twice is how a transfer feels like
+        # being passed around an office.
+        return CropDoctor(
             farmer_id=self._farmer_id,
-            reason_type=reason_type,
-            summary=summary,
-            urgency=urgency,
-            follow_up_method=follow_up_method,
-            consent_given=farmer_permission_granted,
+            crop=crop,
+            symptoms=symptoms,
+            chat_ctx=self.chat_ctx,
         )
+
+
+class CropDoctor(FarmerAgent):
+    """The specialist. One job: name what is eating the crop, and what to do.
+
+    It is narrower than Farmie on purpose. It cannot quote a mandi price or
+    look up a scheme, and it does not try — anything off its subject goes
+    straight back to the generalist. What it has instead is a protocol: never
+    name a chemical on a weak match, ask the one question that would settle it,
+    and escalate to a human when two rounds have not settled anything.
+    """
+
+    def __init__(
+        self,
+        farmer_id: str,
+        crop: str | None = None,
+        symptoms: str = "",
+        chat_ctx: Any = None,
+    ) -> None:
+        briefing = CROP_DOCTOR_BRIEFING.format(
+            crop=crop or "not stated — ask once, in one short question",
+            symptoms=symptoms or "not stated",
+        )
+        super().__init__(
+            farmer_id=farmer_id,
+            instructions=CROP_DOCTOR_PROMPT + briefing,
+            # A different voice, so the transfer is heard before it is explained.
+            tts=build_murf_tts(MURF_DOCTOR_VOICE),
+        )
+        # Rebind the context the base class threw away. `Agent.__init__` only
+        # takes chat_ctx as a keyword and FarmerAgent does not forward it, so
+        # the handover happens here rather than through three signatures.
+        if chat_ctx is not None:
+            self._chat_ctx = chat_ctx.copy(tools=self.tools)
+        self._crop = crop
+        self._symptoms = symptoms
+        self._rounds = 0
+
+    async def on_enter(self) -> None:
+        """Introduce yourself, then get straight to work.
+
+        A fixed sentence rather than a generated one: the farmer has just been
+        transferred and the one thing that must not be left to chance is
+        whether the new voice says who it is.
+        """
+        self.session.say(CROP_DOCTOR_INTRO, allow_interruptions=True)
+        self.session.generate_reply(
+            instructions=(
+                "Call identify_crop_problem now with the crop and symptoms in "
+                "your briefing. Then tell the farmer the result in two short "
+                "Hindi sentences. Do not greet them again."
+            )
+        )
+
+    @function_tool
+    async def identify_crop_problem(
+        self, context: RunContext, symptoms: str, crop: str | None = None
+    ) -> dict:
+        """Identify the pest, disease or deficiency behind what the farmer sees.
+
+        Returns the likely cause, an organic remedy, and — only when the match
+        is solid — the chemical and its dose. When it is not solid it returns
+        `ask_hi`, the single question worth asking next. Ask exactly that, then
+        call this tool again with the fuller description.
+
+        Args:
+            symptoms: Everything the farmer has said they can see, together.
+            crop: The crop, if known.
+        """
+        self._rounds += 1
+        result = cropdoctor.consult(symptoms, crop=crop or self._crop)
+        logger.info(
+            f"crop doctor round {self._rounds}: confident={result['confident']} "
+            f"matched={result.get('keywords_matched')} crop={crop or self._crop}"
+        )
+        # After two rounds without a solid match, stop asking and offer a human.
+        # A farmer standing in a field has better things to do than play
+        # twenty questions with a database.
+        if self._rounds >= 2 and not result["confident"]:
+            result["needs_expert"] = True
+        return result
+
+    @function_tool
+    async def check_spray_window(self, context: RunContext, location: str) -> dict:
+        """Whether it is safe to spray in the next few days.
+
+        Use it right after naming a chemical — a dose is useless advice if the
+        rain washes it off tonight.
+
+        Args:
+            location: District or town name in English.
+        """
+        logger.info(f"crop doctor spray window: {location}")
+        return await weather.weather_report(location, days=3)
+
+    @function_tool
+    async def return_to_farmie(self, context: RunContext, reason: str = "") -> Agent:
+        """Hand the call back to Farmie, the general assistant.
+
+        Use it when the crop problem is settled, or the moment the farmer asks
+        about anything else — weather, prices, fertiliser, schemes, the diary.
+        Say one short Hindi sentence handing them back before you call it.
+
+        Args:
+            reason: Why you are handing back, in a few words.
+        """
+        logger.info(f"handoff -> farmie: {reason or 'crop question settled'}")
+        return Farmie(farmer_id=self._farmer_id, resuming=True, chat_ctx=self.chat_ctx)
 
 
 class OutboundFarmie(Farmie):
@@ -421,13 +684,8 @@ async def my_agent(ctx: JobContext):
         ),
         # Text-to-speech (TTS) is your agent's voice, turning the LLM's text into speech that the user can hear
         # See all available models as well as voice selections at https://docs.livekit.io/agents/models/tts/
-        tts=murf.TTS(
-            voice=MURF_VOICE,
-            locale=MURF_LOCALE,
-            style="Conversational",
-            tokenizer=tokenize.basic.SentenceTokenizer(min_sentence_len=2),
-            text_pacing=True,
-        ),
+        # Farmie's voice. The crop doctor overrides it with its own on handover.
+        tts=build_murf_tts(MURF_VOICE),
         # VAD and turn detection are used to determine when the user is speaking and when the agent should respond
         # See more at https://docs.livekit.io/agents/build/turns
         turn_detection=MultilingualModel(),
