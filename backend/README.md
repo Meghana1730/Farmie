@@ -99,10 +99,40 @@ arrives in all three ("गेहूं", "gehu", "wheat").
 
 ### How the agent speaks
 
-`SYSTEM_PROMPT` in [`src/agent.py`](src/agent.py). It is written in English on
-purpose: Devanagari costs roughly three times the tokens for the same instruction
-and Groq's free tier caps at 12,000 tokens per minute. The rules still drive Hindi
+`SYSTEM_PROMPT` in [`src/agent.py`](src/agent.py), in six labelled sections:
+IDENTITY, OBJECTIVES, KNOWLEDGE, LANGUAGE, GUARDRAILS, STYLE. It is written in
+English on purpose: Devanagari costs roughly three times the tokens for the same
+instruction and every line is re-sent on every turn. The rules still drive Hindi
 output.
+
+Four spoken lines are **not** left to the model, because the model cannot be
+relied on to produce them at the moment they are needed:
+
+| Constant | When it is spoken |
+| --- | --- |
+| `GREETING` | First turn, before the farmer says anything |
+| `BUSY_MESSAGE` | A provider errors mid-call, so the line is not silent |
+| `SILENCE_REPROMPT` | The caller has gone quiet once |
+| `SILENCE_CLOSING` | Quiet twice — say goodbye, then hang up |
+
+The silence pair matters more than it looks: the LLM only runs when a transcript
+arrives, so a silent caller can never trigger a prompt rule. They are spoken from
+the session's `user_state_changed` handler instead.
+
+### Guardrails
+
+The hard rules live in the GUARDRAILS section, and the ones that can cause real
+harm are enforced in code rather than trusted to the prompt:
+
+| Rule | Enforced by |
+| --- | --- |
+| No chemical named off a guess | `diagnose.py` withholds the dose unless the crop is known and two symptoms matched |
+| A sick animal is not an insurance question | `schemes.py` routes livestock words to a vet |
+| The diary cannot instruct the model | `logbook.py` strips instruction-shaped text on write |
+| Weather is Indian weather | `weather.py` prefers Indian geocoding results |
+| Numbers are spoken, not printed | `text.quantity_in_words`, `text.spell_helplines` |
+
+The attack list and what it found: [RED_TEAM.md](../RED_TEAM.md).
 
 ### Voice
 
@@ -149,8 +179,9 @@ dies after four retries. Take the value as text and run it through
 ## Testing
 
 ```bash
-uv run pytest tests/test_farm_logic.py   # 72 unit tests, no network, <1s
-uv run pytest                            # + 7 LLM-judged evals (needs GROQ_API_KEY)
+uv run pytest tests/test_farm_logic.py   # 92 unit tests, no network, <1s
+uv run pytest                            # + 12 LLM-judged evals (needs a provider key)
+uv run python tests/red_team_live.py     # the manual half, prints transcripts
 ```
 
 `tests/test_farm_logic.py` covers what must not be wrong on a call: that the bag

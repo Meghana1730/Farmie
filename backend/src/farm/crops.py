@@ -10,7 +10,7 @@ from __future__ import annotations
 from typing import Any
 
 from ._data import load
-from .text import match_aliases
+from .text import match_aliases, quantity_in_words
 
 # Nutrient content of the three bags every Indian farm shop stocks.
 UREA_N = 0.46
@@ -101,10 +101,19 @@ def fertilizer_plan(query: str, acres: float) -> dict[str, Any]:
             "k": round(k_kg, 1),
         },
         "bags": {"urea": urea_bags, "dap": dap_bags, "mop": mop_bags},
+        # Spelled out, because this text is read aloud: Murf says "तीन दशमलव
+        # पांच" for 3.5, which is not how a farmer asks for fertiliser.
+        "bags_spoken": {
+            "urea": quantity_in_words(urea_bags),
+            "dap": quantity_in_words(dap_bags),
+            "mop": quantity_in_words(mop_bags),
+        },
         "schedule_hi": [
-            f"बुवाई के समय पूरी डी ए पी {dap_bags} बोरी और पूरी एम ओ पी {mop_bags} बोरी डालें।",
-            f"बुवाई के समय यूरिया {basal_urea_bags} बोरी डालें।",
-            f"पहली सिंचाई के बाद बाकी यूरिया {topdress_urea_bags} बोरी छिड़कें।",
+            f"बुवाई के समय पूरी डी ए पी {quantity_in_words(dap_bags)} बोरी"
+            f" और पूरी एम ओ पी {quantity_in_words(mop_bags)} बोरी डालें.",
+            f"बुवाई के समय यूरिया {quantity_in_words(basal_urea_bags)} बोरी डालें.",
+            f"पहली सिंचाई के बाद बाकी यूरिया"
+            f" {quantity_in_words(topdress_urea_bags)} बोरी छिड़कें.",
         ],
         "note_hi": (
             "यह सामान्य सिफारिश है। मिट्टी जांच कराई हो तो उसी के हिसाब से मात्रा घटा बढ़ा लें, "

@@ -32,6 +32,7 @@ from farm import (
     escalation,
     logbook,
     mandi,
+    memory,
     schemes,
     subscribers,
     weather,
@@ -40,7 +41,7 @@ from farm import (
     crops as crops_lib,
 )
 from farm.logbook import now_ist
-from farm.text import parse_number
+from farm.text import parse_number, parse_yes_no
 
 logger = logging.getLogger("agent")
 
@@ -119,6 +120,13 @@ THE CROP DOCTOR — you do not diagnose plants
 - Say one short sentence first, e.g. "मैं आपको फसल डॉक्टर से जोड़ती हूं", then call it.
 - Never name a disease, a pest or a pesticide yourself. Not even a guess, not even a likely one.
 - Everything else stays with you. Weather, spraying weather, irrigation, fertiliser, sowing dates, prices, schemes, the diary — answer those yourself and do not hand over.
+
+MEMORY — you may know this caller already
+- Call recall_farmer once at the start, before you ask them anything.
+- Already know their district, crop, land or irrigation? Use it. Say it back so they can correct it, and never ask for it again.
+- Learn something new about them: ask "याद रख लूं?" first, then call remember_about_farmer with their exact answer as consent.
+- They say no: do not save, and do not ask again this call. They ask to be forgotten: call forget_farmer.
+- The save tool decides, not you. If it refuses, never say you saved it.
 
 HUMAN HELP ESCALATION
 - If severe unknown crop problem occurs OR market data is missing/disputed, offer human help.
@@ -454,6 +462,75 @@ class Farmie(FarmerAgent):
         logger.info(f"diary read: last {day_count} days, crop={crop}")
         return logbook.read_entries(self._farmer_id, days=day_count, crop=crop)
 
+    # --- Caller memory -----------------------------------------------------
+    # SQLite is a blocking library and this is an event loop with a live audio
+    # pipeline on it, so every call below hops to a thread. The reads are
+    # sub-millisecond, but "usually fast" is not a scheduling guarantee.
+
+    @function_tool
+    async def recall_farmer(self, context: RunContext) -> dict:
+        """Look up who this caller is: their name, district, crops, land size
+        and irrigation type, from earlier calls. Call this once at the start of
+        every call, before asking them anything they may already have told you.
+        """
+        profile = await asyncio.to_thread(memory.get_caller, self._farmer_id)
+        logger.info(f"recall: known={profile['known']} consent={profile['consent']}")
+        return {
+            "known": profile["known"],
+            "name": profile["name"],
+            "facts": profile["facts"],
+            "facts_spoken": memory.facts_spoken(profile["facts"]),
+            "days_since_last_call": profile["days_since_last_call"],
+            "consent": profile["consent"],
+        }
+
+    @function_tool
+    async def remember_about_farmer(
+        self,
+        context: RunContext,
+        consent: str | None = None,
+        name: str | None = None,
+        district: str | None = None,
+        crops: str | None = None,
+        land_acres: str | None = None,
+        irrigation: str | None = None,
+    ) -> dict:
+        """Save who the caller is, so the next call can skip these questions.
+
+        Ask permission out loud before the first save, then pass what they
+        answered as `consent`. Nothing is stored without it.
+
+        Args:
+            consent: Their answer to "shall I remember this", in their words —
+                "हां", "नहीं", "yes". Leave empty if you did not just ask.
+            name: What they are called.
+            district: Their district, in English.
+            crops: What they grow, in Hindi.
+            land_acres: Land size in acres, e.g. "2" or "ढाई".
+            irrigation: How they water — नहर, ट्यूबवेल, बारिश, ड्रिप.
+        """
+        said = parse_yes_no(consent)
+        facts = {
+            "district": district,
+            "crops": crops,
+            "land_acres": land_acres,
+            "irrigation": irrigation,
+        }
+        logger.info(
+            f"remember: consent={said} facts={ {k: v for k, v in facts.items() if v} }"
+        )
+        return await asyncio.to_thread(
+            memory.remember, self._farmer_id, said, name, None, facts
+        )
+
+    @function_tool
+    async def forget_farmer(self, context: RunContext) -> dict:
+        """Erase everything stored about this caller — their details and their
+        whole farm diary. Use it when they ask to be forgotten.
+        """
+        logger.info("forget: wiping caller record and diary")
+        return await asyncio.to_thread(memory.forget, self._farmer_id)
+
     @function_tool
     async def connect_to_crop_doctor(
         self, context: RunContext, symptoms: str, crop: str | None = None
@@ -644,6 +721,50 @@ class OutboundFarmie(Farmie):
 server = AgentServer()
 
 
+THROWAWAY_IDENTITY_PREFIX = "voice_assistant_user_"
+
+
+def caller_id_for(participant: rtc.RemoteParticipant | None, room_name: str) -> str:
+    """A key that means *this person*, not *this call*.
+
+    On a real phone line that is the number they rang from. In the browser it is
+    the id the frontend keeps in local storage across visits. Anything else —
+    including the starter's random per-visit identity — falls back to the room,
+    which changes every call and so remembers nothing. That failure is the right
+    one: better to forget a returning farmer than to greet him as someone else.
+    """
+    attributes = dict(getattr(participant, "attributes", None) or {})
+    phone = attributes.get("sip.phoneNumber") or attributes.get("sip.from_number")
+    if phone:
+        return f"tel:{phone}"
+
+    identity = getattr(participant, "identity", "") or ""
+    if identity and not identity.startswith(THROWAWAY_IDENTITY_PREFIX):
+        return identity
+
+    logger.info("no stable caller identity; memory disabled for this call")
+    return f"room:{room_name}"
+
+
+def opening_line(caller_id: str) -> str:
+    """What Farmie says before the farmer has said anything.
+
+    Runs on a worker thread, next to the two blocking reads it needs, so the
+    whole personalised greeting costs one hop instead of three.
+    """
+    profile = memory.get_caller(caller_id)
+
+    last_activity: str | None = None
+    entries = logbook.read_entries(caller_id, days=60, limit=1).get("entries") or []
+    if entries:
+        newest = entries[0]
+        crop, activity = newest.get("crop"), newest.get("activity")
+        if activity:
+            last_activity = f"{crop} में {activity}" if crop else activity
+
+    return memory.welcome_back_hi(profile, last_activity) or GREETING
+
+
 def prewarm(proc: JobProcess):
     proc.userdata["vad"] = silero.VAD.load()
 
@@ -695,10 +816,25 @@ async def my_agent(ctx: JobContext):
         preemptive_generation=True,
     )
 
-    # Inbound: the room name keeps one farmer's diary separate from another's.
-    # Outbound: we created the room, so the id comes from the alert instead —
-    # otherwise every outbound call would write to a brand new diary.
-    farmer_id = farmer.get("farmer_id") or ctx.room.name or "default"
+    # Who is calling decides which diary to open, which profile to load, and
+    # what the first sentence is — so it has to be settled before anything is
+    # keyed on it.
+    #
+    # Outbound: we created the room, so the id comes from the alert. Inbound:
+    # connect now and read it off the caller, because the room name changes
+    # every call and would make every farmer a stranger. `ctx.connect()` is
+    # idempotent, so the call later in this function becomes a no-op.
+    if outbound:
+        farmer_id = farmer.get("farmer_id") or ctx.room.name or "default"
+    else:
+        await ctx.connect()
+        try:
+            caller = await asyncio.wait_for(ctx.wait_for_participant(), timeout=10)
+        except (TimeoutError, asyncio.TimeoutError):
+            caller = None
+        farmer_id = caller_id_for(caller, ctx.room.name or "default")
+
+    ctx.log_context_fields["caller"] = farmer_id
 
     # How the call actually went. The dialler only knows whether the line was
     # picked up; whether a *person* picked up is something only this side can
@@ -843,6 +979,21 @@ async def my_agent(ctx: JobContext):
         else Farmie(farmer_id=farmer_id)
     )
 
+    # A returning farmer should be greeted by name with no pause where the
+    # database read would otherwise sit, so it runs alongside the warm-up.
+    greeting_task = (
+        None
+        if outbound
+        else asyncio.create_task(asyncio.to_thread(opening_line, farmer_id))
+    )
+
+    async def _mark_visit() -> None:
+        """Stamp the visit after the call, so the greeting can still say how
+        long it has been since the last one."""
+        await asyncio.to_thread(memory.touch, farmer_id)
+
+    ctx.add_shutdown_callback(_mark_visit)
+
     # Start the session, which initializes the voice pipeline and warms up the models
     await session.start(
         agent=agent,
@@ -863,8 +1014,9 @@ async def my_agent(ctx: JobContext):
     await ctx.connect()
 
     if not outbound:
-        # Greet first — a farmer should not have to guess who picked up.
-        await session.say(GREETING)
+        # Greet first — a farmer should not have to guess who picked up. By now
+        # the lookup started above has long finished, so this does not wait.
+        await session.say(await greeting_task)
         return
 
     # Outbound: the room exists before the phone has even rung, so speaking now

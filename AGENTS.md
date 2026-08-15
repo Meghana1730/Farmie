@@ -29,12 +29,14 @@ Farmie/
 - **LiveKit Agents SDK** (`livekit-agents ~1.4`)
 - **Murf Falcon** (`livekit-murf`) — text-to-speech, Hindi voice
 - **Deepgram Nova-3** with `language="multi"` — speech-to-text for Hindi/English/Hinglish
-- **Groq** (`openai/gpt-oss-120b`) via the OpenAI-compatible plugin — LLM
+- **LLM**: Gemini (`gemini-3.5-flash-lite`, default) or Groq (`openai/gpt-oss-120b`), switched by `LLM_PROVIDER`
 - **Silero VAD** + **LiveKit Turn Detector** (multilingual)
 
 ### Key file: `backend/src/agent.py`
 
-- `SYSTEM_PROMPT` — behaviour rules. **Written in English on purpose**: Devanagari costs ~3x the tokens for the same instruction and Groq's free tier caps at 12,000 tokens/minute. The rules still produce Hindi output.
+- `SYSTEM_PROMPT` — six labelled sections (IDENTITY, OBJECTIVES, KNOWLEDGE, LANGUAGE, GUARDRAILS, STYLE). **Written in English on purpose**: Devanagari costs ~3x the tokens for the same instruction and every line is re-sent every turn. The rules still produce Hindi output.
+- `GREETING`, `BUSY_MESSAGE`, `SILENCE_REPROMPT`, `SILENCE_CLOSING` — spoken lines that cannot be left to the model. The LLM only runs when a transcript arrives, so a silent caller can never trigger a prompt rule; the idle handler speaks these instead.
+- `build_llm()` — provider switch. Quotas are metered per provider, so this is the escape hatch when one runs dry.
 - `Farmie(Agent)` — the agent, with nine `@function_tool` methods
 - `Farmie.tts_node` — rewrites the Devanagari danda to a full stop so the (English-only) sentence tokenizer can split Hindi and stream audio promptly
 - `my_agent()` — builds the STT → LLM → TTS pipeline, registered as `agent_name="farmie"`
@@ -140,6 +142,9 @@ Outbound calling (all optional — inbound works without any of them):
 5. **Never let a provider failure become silence.** `session.on("error")` speaks a Hindi "line is busy" line; on a phone call dead air reads as a dropped connection.
 6. **`api.SipCallError` does not exist on the pinned `livekit-api==1.1.0`.** The current LiveKit docs show it; it was added later. Catch `api.TwirpError` and read the SIP code from `err.metadata["sip_status_code"]` (a string). `TwirpError` survives as an alias in newer versions, so it is the version-safe choice.
 7. **An outbound agent must not speak until the phone is answered.** The room exists the moment the agent is dispatched, which is before the SIP leg connects — speaking then plays the opening to an empty room and the farmer answers to silence. `my_agent` waits on `ctx.wait_for_participant()` first.
+6. **Gemini's free tier limits REQUESTS, not tokens** — 15 per minute on flash-lite. A turn can cost two (tool call, then reply). Fine for a human conversation, fatal for an unpaced test suite.
+7. **Never hand the model a chemical name off a weak match.** `diagnose` withholds `chemical_hi` unless the crop is known and two symptoms matched. A guess does not earn a dose.
+8. **The farm diary is a stored prompt-injection channel.** It is farmer-dictated text replayed into context on a later call, so `logbook._clean` strips instruction-shaped text on write.
 
 ### Code style
 
@@ -155,6 +160,8 @@ uv run ruff format .
 ```bash
 uv run pytest tests/test_farm_logic.py tests/test_outbound_logic.py tests/test_analytics.py  # 207 unit tests, no network, <2s
 uv run pytest                            # + 7 LLM-judged evals (needs GROQ_API_KEY)
+uv run pytest tests/test_farm_logic.py   # 92 unit tests, no network, <1s
+uv run pytest                            # + 12 LLM-judged evals (needs a provider key)
 ```
 
 - `tests/test_farm_logic.py` — deterministic. Add cases here when you touch anything in `src/farm/`.
@@ -176,8 +183,12 @@ Next.js (React, TypeScript), pnpm, LiveKit Agents UI, Tailwind CSS.
 
 ### Key files
 
+- `frontend/lib/strings.ts` — **every word the farmer reads**, in one place. Add UI copy here, not inline in components.
+- `frontend/components/app/view-controller.tsx` — the five-state machine: ready → connecting → live → ended, plus mic-denied and error
+- `frontend/components/app/status-views.tsx` — connecting, call ended, mic denied, error screens
+- `frontend/components/app/agent-status.tsx` — the live "who is talking" pill
+- `frontend/hooks/useMicPermission.ts` — asks for the mic *before* joining, so a denial is a screen and not a dead call
 - `frontend/app-config.ts` — branding, accent colours, visualizer, `agentName`
-- `frontend/app/page.tsx` — main page
 - `frontend/app/api/token/route.ts` — LiveKit token endpoint; sets up explicit agent dispatch from `AGENT_NAME`
 - `frontend/components/app/welcome-view.tsx` — Hindi welcome screen and example prompts
 - `frontend/app/analytics/page.tsx` — the call analytics dashboard, `/analytics`
@@ -201,6 +212,23 @@ against a **neutral** remainder rather than red (green-vs-red is the one pair a
 red-green colourblind reader cannot separate), and the trend chart measures its
 container with a **callback ref** (it renders an empty state until the first
 fetch lands, so a mount effect would measure a node that does not exist yet).
+
+### Frontend states
+
+The starter shipped two states — connected or not — which made the wait for the
+agent look identical to the welcome screen, and made hanging up dump you back to
+the start with no acknowledgement. There are now five:
+
+| State | What the farmer sees |
+| --- | --- |
+| `ready` | Sprout, tagline, five example questions, one big button |
+| `connecting` | "जुड़ रहे हैं" with a pulsing mark — never a blank screen |
+| `live` | Visualizer, live transcript, and the status pill |
+| `ended` | "बातचीत खत्म हुई" and a **फिर से बात करें** button |
+| `mic-denied` | What happened, then three numbered steps to fix it |
+
+`isConnected` from the room is the source of truth for `live`, because the agent
+can also hang up on its own after two silences — no button press would tell us.
 
 ### Running the frontend
 

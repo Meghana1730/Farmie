@@ -44,9 +44,17 @@ export async function POST(req: Request) {
       );
     }
 
-    // Generate participant token
+    // Generate participant token.
+    //
+    // The room is per call, so it stays random. The identity is per *person*:
+    // when the client sends one, it is the key the agent looks the caller up
+    // by, and a new random one each visit would make every farmer a stranger.
+    // Sanitised because it arrives from the browser and ends up in a log line
+    // and a database key.
     const participantName = 'user';
-    const participantIdentity = `voice_assistant_user_${Math.floor(Math.random() * 10_000)}`;
+    const requestedIdentity = sanitizeIdentity(body?.participant_identity);
+    const participantIdentity =
+      requestedIdentity ?? `voice_assistant_user_${Math.floor(Math.random() * 10_000)}`;
     const roomName = `voice_assistant_room_${Math.floor(Math.random() * 10_000)}`;
 
     const participantToken = await createParticipantToken(
@@ -72,6 +80,22 @@ export async function POST(req: Request) {
       return new NextResponse(error.message, { status: 500 });
     }
   }
+}
+
+/**
+ * Accept a client-supplied identity, or nothing.
+ *
+ * Only the shape the client is supposed to send gets through. Anything else —
+ * an empty string, a path, an over-long blob — is discarded rather than
+ * repaired, and the caller falls back to an anonymous per-visit identity.
+ */
+function sanitizeIdentity(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined;
+
+  const trimmed = value.trim();
+  if (!/^farmer_[A-Za-z0-9_-]{8,64}$/.test(trimmed)) return undefined;
+
+  return trimmed;
 }
 
 function createParticipantToken(

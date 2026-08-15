@@ -18,6 +18,7 @@ Built on [Murf Falcon](https://murf.ai/api/docs/text-to-speech/streaming) TTS an
 | "प्याज का भाव क्या है?"                      | Mandi price + MSP, and whether to sell now or hold                      |
 | "पीएम किसान की किस्त नहीं आई"                | Scheme details, eligibility, and the usual reasons an instalment stalls |
 | "आज मैंने गेहूं में सिंचाई कर दी"            | Writes it to the farm diary, and uses it in later irrigation advice     |
+| *(second call)* "नमस्ते"                     | "नमस्ते रमेश जी… पिछली बार आपने गेहूं में छिड़काव किया. उसका क्या हुआ?"  |
 
 Nine tools, in four areas: **field advisory** (weather, spraying, irrigation, fertiliser, sowing calendar), **mandi prices**, **government schemes**, and a **spoken farm diary**.
 
@@ -46,6 +47,30 @@ The organic remedy is never withheld — neem cannot poison anyone, so caution
 costs the farmer nothing. The chemical is another matter, and handing someone a
 pesticide and a dose off a one-word coincidence is the worst thing this project
 could do.
+
+### It remembers who called
+
+A helpline that asks your district, your crop and your land size every single
+time is not one you call twice. Farmie keeps a caller record in SQLite — one
+file, no server, and it outlives the worker, which is the entire point.
+
+Five things and nothing else: **name**, **district**, **crops**, **land size**,
+**irrigation type**. Every one changes an answer, and the keys are an allowlist
+rather than a filter, so the model cannot invent a field and put an Aadhaar
+number in it.
+
+**It asks first, and the asking is enforced in code.** `remember` refuses to
+write until the farmer has said yes — a caller who was never asked leaves no row
+at all, not even a timestamp. A no is stored as hard as a yes: it deletes what
+was there and blocks later writes until they change their mind. Reading consent
+off speech is `parse_yes_no`, which tests the negatives first, because *जी नहीं*
+contains a perfectly good yes. Ask to be forgotten and `forget_farmer` takes the
+profile **and** the whole diary.
+
+Who the caller *is* comes from the phone number on a SIP call, and from an id
+the browser keeps in local storage otherwise. The starter's random per-visit
+identity is explicitly rejected rather than used, so an unrecognised caller is
+greeted as a stranger instead of as whoever rang last.
 
 ### It also calls you
 
@@ -140,6 +165,7 @@ Copy `.env.example` to `.env.local` in **both** `backend/` and `frontend/`, then
 | `GROQ_API_KEY`                                      | [console.groq.com/keys](https://console.groq.com/keys) | Yes      |
 | `AGENT_NAME=farmie`                                 | frontend only — see the note below                     | Yes      |
 | `DATA_GOV_API_KEY`                                  | [data.gov.in](https://data.gov.in/) — live mandi prices | Optional |
+| `FARMIE_DB`                                         | Where the caller memory lives, default `farm_data/farmie.db` | Optional |
 
 > **`AGENT_NAME` is not optional in practice.** The backend registers as `agent_name="farmie"`, and registering a name turns *off* automatic dispatch. If `AGENT_NAME` is blank in `frontend/.env.local`, no agent ever joins and the call sits in silence.
 
@@ -189,6 +215,11 @@ uv run pytest tests/test_farm_logic.py tests/test_outbound_logic.py tests/test_a
 uv run pytest                            # + 7 LLM-judged behaviour tests (needs GROQ_API_KEY)
 ```
 
+`show_memory.py` is the one to keep open during a demo: it prints every stored
+caller, their facts, the greeting they will get next time, and — when you name a
+caller — their diary too. Run it with `--watch` and it reprints the moment the
+agent writes anything.
+
 The unit tests cover the things that must not be wrong on a call: that the bag
 counts really do supply the required N, P and K; that a paddy disease is never
 offered to someone asking about wheat; that one farmer cannot read another's
@@ -201,6 +232,69 @@ The judged tests check the agent answers in Hindi, calls tools instead of
 guessing, and never promises government money.
 
 ---
+
+## Persona, objectives and limits
+
+`SYSTEM_PROMPT` is six labelled sections — IDENTITY, OBJECTIVES, KNOWLEDGE,
+LANGUAGE, GUARDRAILS, STYLE — and a successful call is defined, not vibed: it
+ends with **one action, a number and a day**, every number from a tool call made
+*that turn*, and whatever the farmer did written to his diary.
+
+The guardrails are the part worth reading. Farmie will not name a pesticide off
+a guess, will not raise a dose, will not state an estimate as today's rate, will
+not answer for a sick animal, and will not claim to be a government officer. A
+farmer who says he swallowed pesticide is told to get to a hospital before
+anything else happens. Full attack list and results: **[RED_TEAM.md](RED_TEAM.md)**.
+
+## What it remembers
+
+A helpline that asks your district, your crop and your land size every single
+time is not a helpline you call twice. So Farmie keeps a caller record in
+SQLite — one file, no server, and it outlives the worker, which is the entire
+point of it.
+
+Five things, and nothing else: **name**, **district**, **crops**, **land size**,
+**irrigation type**. Every one of them changes an answer — the district drives
+the weather lookup, the crop and the acres drive the fertiliser maths. The keys
+are an allowlist rather than a filter, so the model cannot invent a field and
+put an Aadhaar number in it.
+
+The agent reaches this through three tools it calls itself: one to look the
+caller up, one to save what it just learnt, one to erase them. Nothing is
+injected into the prompt.
+
+**It asks first, and the asking is enforced in code.** `remember` refuses to
+write until the farmer has said yes — a caller who was never asked leaves no
+row at all, not even a timestamp. A no is stored as hard as a yes: whatever was
+there is deleted and later writes keep failing until he changes his mind.
+Reading consent off speech is `parse_yes_no`, which tests the negatives first,
+because *जी नहीं* contains a perfectly good yes. If he asks to be forgotten,
+`forget_farmer` takes the profile **and** the whole diary — half a deletion is
+worse than none.
+
+Who the caller *is* comes from the phone number on a SIP call, and from an id
+the browser keeps in local storage otherwise. The starter's random per-visit
+identity is explicitly rejected rather than used, so an unrecognised caller is
+greeted as a stranger instead of as the last person who rang.
+
+The lookup starts before the pipeline finishes warming up, so a returning
+farmer is greeted by name with no pause where the database read would sit.
+
+## The interface
+
+Farmie is used one-handed, outdoors, often by someone who reads slowly. So the
+screen is in Hindi like the voice is, and it always answers two questions: what
+is happening, and what do I press now.
+
+Five states, each with words rather than only a spinner: **ready**,
+**connecting** ("जुड़ रहे हैं"), **live**, **ended** (with a
+**फिर से बात करें** button), and **microphone blocked** — which explains the
+denial and gives three numbered steps to undo it, instead of failing silently.
+
+During a call a status pill says who is talking — *सुन रही हूं, बोलिए* in green
+while it is the farmer's turn, *फार्मी बोल रही हैं* in amber while it is not —
+and the transcript is open from the first second, so every answer can be read as
+well as heard.
 
 ## Notes from building this
 
@@ -240,7 +334,7 @@ When a provider does fail mid-call, the agent says so in Hindi ("अभी ल�
 Farmie/
 ├── backend/
 │   ├── src/
-│   │   ├── agent.py            # prompt, pipeline, and the 9 @function_tool methods
+│   │   ├── agent.py            # prompt, pipeline, and the 12 @function_tool methods
 │   │   └── farm/               # domain logic, no LiveKit dependency — directly testable
 │   │       ├── weather.py      # Open-Meteo forecast, spray window, irrigation call
 │   │       ├── crops.py        # crop calendar + N-P-K → bags of urea/DAP/MOP
@@ -248,6 +342,7 @@ Farmie/
 │   │       ├── mandi.py        # mandi price (live or reference) + MSP + sell advice
 │   │       ├── schemes.py      # government scheme lookup
 │   │       ├── logbook.py      # the farm diary, one JSONL file per farmer
+│   │       ├── memory.py       # who is calling — SQLite, consent-gated
 │   │       ├── text.py         # Hindi/romanised/English matching, number parsing
 │   │       ├── alerts.py       # what is worth an outbound call + the opening lines
 │   │       ├── subscribers.py  # who consented to be called, and opt-out
